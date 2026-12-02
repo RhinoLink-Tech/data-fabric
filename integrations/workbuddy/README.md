@@ -29,10 +29,13 @@ The connector uses bilingual name and examples, so `minWorkbuddyVersion` is 4.24
 
 The connector and Skill use a Data Fabric service supplied by each user or
 organization; installing them does not deploy the server or connect a database.
-The published v2.1.0-preview.1 image offers source discovery and read-only
-queries. Source-type discovery and existing-source management were merged later
-and require a server build that advertises those tools; do not assume that the
-published preview image contains them.
+The published v2.1.0-preview.3 source includes source-type discovery and
+existing-source management for a Streamable HTTP MCP deployment. The client
+must still discover the deployed tools, and management requires the separate
+scope plus the operation's ownership or administrator authorization. Browser
+credential onboarding and updates are separate default-off experiments: they
+require an isolated OIDC and network-policy deployment and have not completed
+actual WorkBuddy client end-to-end acceptance.
 
 When supported and authorized, users can discover registered source types,
 rename and enable or disable existing sources, test existing MySQL or
@@ -42,21 +45,23 @@ PostgreSQL connection tests also depend on server platform prerequisites.
 Management requires a separate scope and ownership or administrator access;
 deletion additionally requires tenant and exact-ownership checks.
 
-Newer source builds may include `owned_by_caller` in source-list entries for
-identified callers. It reports an exact owner and tenant match, not permission
-to manage: scopes, current grants and operation-specific checks still apply.
-Older servers and calls without an identifiable caller may omit the field;
-do not infer ownership or permission from its absence.
+Preview.3 Streamable HTTP deployments may include `owned_by_caller` in
+source-list entries for identified callers. It reports an exact owner and
+tenant match, not permission to manage: scopes, current grants and
+operation-specific checks still apply. Older servers and calls without an
+identifiable caller may omit the field; do not infer ownership or permission
+from its absence.
 
-Newer source builds may also advertise `list_manageable_data_sources` when
-management is enabled. The tool checks the management scope and any configured
-current grant, then lists exact owner-and-tenant matches; administrators can
-see additional sources. Follow its pagination. Deletion still requires exact
-ownership for administrators, and each later operation rechecks authorization.
-Older deployments do not advertise this tool.
+Preview.3 Streamable HTTP deployments advertise
+`list_manageable_data_sources` when management is enabled. The tool checks the
+management scope and any configured current grant, then lists exact
+owner-and-tenant matches; administrators can see additional sources. Follow
+its pagination. Deletion still requires exact ownership for administrators,
+and each later operation rechecks authorization. Older deployments do not
+advertise this tool.
 
-The separate browser onboarding tools are experimental and opt-in in
-v2.1.0-preview.2; actual WorkBuddy end-to-end acceptance remains outstanding. When deployed and advertised, they start a
+The separate browser onboarding tools are experimental and opt-in in the
+v2.1.0-preview.3 source; actual WorkBuddy end-to-end acceptance remains outstanding. When deployed and advertised, they start a
 separately authenticated browser flow and report its status; credentials are
 entered only in the browser, not in chat or MCP tool arguments. The current
 workflow defaults to MySQL/PostgreSQL on explicitly allowed IPv4 targets and
@@ -81,10 +86,11 @@ The [source onboarding expansion plan](../../docs/workbuddy-source-onboarding-ex
 Existing WorkBuddy native connector and query validation is tracked in [#504](https://github.com/RhinoLink-Tech/data-fabric/issues/504); this packaging does not close that issue.
 
 
-The unreleased TiDB browser candidate is separately enabled by an administrator
+The TiDB browser candidate is separately enabled by an administrator
 with `DATA_FABRIC_WORKBUDDY_TIDB=true`. It requires verified TLS and an
 operator-configured network allowlist. TiDB has no verified gateway read-only
 session initializer; the database administrator must provision and verify a
 SELECT-only source account for the intended tables. The wizard does not verify
-all database privileges. This source candidate is not included in preview.2,
-and WorkBuddy client and published-image acceptance remain separate.
+all database privileges. This source candidate is not a supported published
+Preview.3 feature; WorkBuddy client and published-image acceptance remain
+separate.
