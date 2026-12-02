@@ -1,6 +1,6 @@
 # 自托管 MCP Profile 备份与恢复
 
-> **Preview.2：**随附的恢复工具未验证运行中的 API/MCP 凭证密钥环是否与备份的 `.env` 一致（[#522](https://github.com/RhinoLink-Tech/data-fabric/issues/522)）。请使用下方放在解压目录之外的更新工具。新版已使用官方 preview.2 源码包、精确发布镜像和合成身份服务完成加密备份及新数据卷恢复[合成环境演练](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45110271796)；旧镜像不能审计所有历史密钥对应的已存凭证。依赖备份前，请独立核对保留密钥并演练恢复。
+> **已发布的 Preview 压缩包：**Preview.1 和 Preview.2 随附的恢复工具未验证运行中的 API/MCP 凭证密钥环是否与备份的 `.env` 一致（[#522](https://github.com/RhinoLink-Tech/data-fabric/issues/522)）。Preview.3 已包含该凭证密钥环检查，但随附工具早于其自身源码压缩包的固定摘要记录。所有发布压缩包场景均应使用下方放在解压目录之外的当前工具。该工具已在[合成环境演练](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45110271796)中验证 preview.2 压缩包，也在另一项[恢复演练](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45561270179)中验证官方 Preview.3 压缩包和固定镜像。依赖备份前，请独立核对保留密钥并演练恢复。
 
 本文覆盖当前单机 profile：MySQL 元数据库、固定身份的 Data Fabric 镜像、credential-vault keyring 和 OIDC 配置。操作时使用备份清单记录的不可变候选版本。流程不备份业务源数据库、查询结果、活动游标、日志或 TLS 私钥。
 
@@ -35,7 +35,7 @@ recipient 是公开值；identity 是私钥，必须与归档分开保存。
 
 ## 创建加密备份
 
-更新后的源码工具要求 API 与 MCP 均处于运行且健康状态；停止服务前会检查两个容器的实际密钥环是否与受保护的 `.env` 一致。不一致时安全退出，不输出密钥；检查期间文件变化或容器被替换也会终止备份。请先核对受保护配置并重启两个服务，再重试。此检查不能证明全部历史凭据都可解密，仍需演练恢复并验证数据源访问。已发布的 preview.2 工具不包含此改动。
+更新后的源码工具要求 API 与 MCP 均处于运行且健康状态；停止服务前会检查两个容器的实际密钥环是否与受保护的 `.env` 一致。不一致时安全退出，不输出密钥；检查期间文件变化或容器被替换也会终止备份。请先核对受保护配置并重启两个服务，再重试。此检查不能证明全部历史凭据都可解密，仍需演练恢复并验证数据源访问。已发布的 Preview.1 和 Preview.2 工具不包含此改动；Preview.3 包含该检查，但压缩包安装仍需使用当前工具来验证其源码压缩包。
 
 
 从干净候选检出运行。先确认 `onboard.py doctor` 全部通过。工具要求 `deploy/mcp/.env` 是权限为 `0600` 的普通文件，并校验活动及保留的 32 字节密钥。加密清单记录源码 SHA、实际运行应用镜像 ID/引用、元数据库 MySQL 镜像身份/版本、key ID 和载荷校验和；工具会检查应用镜像的 OCI revision 标签与干净源码 SHA 一致。
@@ -48,18 +48,18 @@ python3 scripts/mcp/recovery.py backup \
   --output "/mnt/encrypted-backups/data-fabric/profile-$(date -u +%Y%m%dT%H%M%SZ).age"
 ```
 
-### 另一种方式：已发布的 v2.1.0-preview.1 或 preview.2 源码压缩包
+### 另一种方式：已发布的 v2.1.0 Preview 源码压缩包
 
-原 Preview 压缩包中的恢复工具是旧版。压缩包安装请使用[本文档对应 revision 的新版 recovery.py](../../scripts/mcp/recovery.py)（打开链接后保存 Raw 文件），并放在**解压目录之外**。同时保留原始下载压缩包和解压后的文件。新版工具按精确 SHA-256 识别公开的 `v2.1.0-preview.1` 和 `v2.1.0-preview.2` 压缩包，并在停止服务或导出数据之前核对所有归档项目文件及其可执行位、发布镜像引用和镜像 revision。文件被修改、缺失、指向符号链接，或压缩包、镜像不匹配时会停止；不要修改解压的发布文件。
+压缩包安装请使用[本文档对应 revision 的当前 recovery.py](../../scripts/mcp/recovery.py)（打开链接后保存 Raw 文件），并放在**解压目录之外**。同时保留原始下载压缩包和解压后的文件。当前工具按精确 SHA-256 识别公开的 `v2.1.0-preview.1`、`v2.1.0-preview.2` 和 `v2.1.0-preview.3` 压缩包，并在停止服务或导出数据之前核对所有归档项目文件及其可执行位、发布镜像引用和镜像 revision。新部署应使用 Preview.3。文件被修改、缺失、指向符号链接，或压缩包、镜像不匹配时会停止；不要修改解压的发布文件。
 
 ```bash
 export DF_RECOVERY_HELPER=/path/outside/the/extracted/tree/recovery.py
-export DF_RELEASE_ARCHIVE=/path/to/data-fabric-v2.1.0-preview.2-source.tar.gz
-export DF_SOURCE_ROOT=/path/to/data-fabric-v2.1.0-preview.2
+export DF_RELEASE_ARCHIVE=/path/to/data-fabric-v2.1.0-preview.3-source.tar.gz
+export DF_SOURCE_ROOT=/path/to/data-fabric-v2.1.0-preview.3
 python3 "$DF_RECOVERY_HELPER" backup \
   --directory "$DF_SOURCE_ROOT/deploy/mcp" \
   --release-source-archive "$DF_RELEASE_ARCHIVE" \
-  --project-name data-fabric-preview2 \
+  --project-name data-fabric-preview3 \
   --recipient "$(cat /secure/recovery/data-fabric.recipients)" \
   --staging-dir /mnt/encrypted-staging/data-fabric \
   --output "/mnt/encrypted-backups/data-fabric/profile-$(date -u +%Y%m%dT%H%M%SZ).age"
@@ -108,7 +108,7 @@ python3 "$DF_RECOVERY_HELPER" restore \
   --archive /mnt/encrypted-backups/data-fabric/profile-20261108T000000Z.age \
   --identity-file /secure/recovery/data-fabric.agekey \
   --staging-dir /mnt/encrypted-staging/data-fabric \
-  --target-deploy-dir /path/to/fresh/data-fabric-v2.1.0-preview.2/deploy/mcp \
+  --target-deploy-dir /path/to/fresh/data-fabric-v2.1.0-preview.3/deploy/mcp \
   --release-source-archive "$DF_RELEASE_ARCHIVE" \
   --project-name data-fabric-restore-20261108 \
   --api-port 18080 --mcp-port 18443
