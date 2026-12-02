@@ -360,9 +360,17 @@ With a self-signed certificate, start `claude` with
 
 ### Codex and WorkBuddy
 
-Use the [Data Fabric Agent Skill setup guide](agent-skill.md) to configure
-Streamable HTTP with the deployment's access token, install the same Skill
-bundle in either client, and run a bounded sample query.
+Use the [Data Fabric Agent Skill setup guide](agent-skill.md) to install the
+same client-neutral Skill bundle and run a bounded sample query. For Codex,
+the recommended deployment path is a dedicated public native OAuth client with
+PKCE and a loopback callback, so users authorize in the browser without
+copying an access token. See [MCP OAuth protected-resource discovery](mcp-oauth-discovery.md#native-codex-client-with-browser-oauth) for the identity-provider contract, the non-secret
+Codex registration command, refresh behavior, and checks.
+
+Static bearer-token configuration remains available for clients whose identity
+provider cannot provide native browser OAuth. Keep that token outside the
+repository and use the [Codex bearer-token example](../examples/mcp-clients/codex.config.toml).
+Do not package a client secret or a test token with a Skill or connector.
 
 For a single-machine PostgreSQL demonstration behind a tunnel, see the
 [local tunnel deployment guide](operations/mcp-local-tunnel.md). It keeps the

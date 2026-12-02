@@ -1,0 +1,10 @@
+# Preferred registration is the CLI command in docs/mcp-oauth-discovery.md.
+# This fragment shows the non-secret static part of a native OAuth client.
+# Do not put a bearer token, client secret, password, or callback authorization
+# code in this file. Codex owns the loopback callback and token storage.
+
+[mcp_servers.data-fabric]
+url = "https://data-fabric.example.com/mcp"
+
+[mcp_servers.data-fabric.oauth]
+client_id = "data-fabric-native-client"
