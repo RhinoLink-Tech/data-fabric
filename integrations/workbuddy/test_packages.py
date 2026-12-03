@@ -28,6 +28,9 @@ class PackageTest(unittest.TestCase):
                 self.assert_no_placeholder_labels("Example " + label.upper() + " text")
         self.assert_no_placeholder_labels("probing and demonstration are ordinary words")
 
+    def test_marketplace_skill_version_is_current_release(self):
+        self.assertEqual(MARKET_METADATA["version"], "1.2.5")
+
     def test_build_is_reproducible(self):
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
             for target in (one, two):

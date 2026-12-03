@@ -23,7 +23,11 @@ The connector uses Streamable HTTP and the WorkBuddy user-supplied credential fo
 
 The package uses `auth_mode: token`; this is a manually supplied OIDC access token, not an automated OAuth flow or a long-lived Data Fabric API key. WorkBuddy handles the credential according to its credential management behavior. A tenant's own policies govern where its service and identity provider run. Never include tokens, keys, or production data in a package or screenshot.
 
-The connector uses bilingual name and examples, so `minWorkbuddyVersion` is 4.24.0. The self-hosted connector uses `source: data-fabric-selfhost`, separate from the hosted OAuth connector. Verify source availability on the platform. The matching MCP server key is generated together with the source. The standalone and embedded Skill marketplace identity is defined once in [`skill-marketplace-metadata.json`](skill-marketplace-metadata.json), currently version 1.2.4. The connector manifest has an independent version; do not change either version merely by rebuilding the archives.
+The connector uses bilingual name and examples, so `minWorkbuddyVersion` is 4.24.0. The self-hosted connector uses `source: data-fabric-selfhost`, separate from the hosted OAuth connector. Verify source availability on the platform. The matching MCP server key is generated together with the source. The standalone and embedded Skill marketplace identity is defined once in [`skill-marketplace-metadata.json`](skill-marketplace-metadata.json), currently version 1.2.5. The connector manifest has an independent version; do not change either version merely by rebuilding the archives.
+
+### Skill v1.2.5 release note
+
+This Skill release adds the connector-recovery contract: if Data Fabric is unavailable, expired, or requires authorization, the Skill must say that Data Fabric was not called, direct the user to reconnect and finish browser authorization, then rediscover tools. It must not present a model-generated SQL rewrite, source list, schema, or query result as a verified Data Fabric result. This source-package version is ready for a future marketplace update; building the ZIP files neither uploads nor submits them to WorkBuddy.
 
 ## Capabilities and deployment version
 
