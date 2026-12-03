@@ -29,7 +29,7 @@ class PackageTest(unittest.TestCase):
         self.assert_no_placeholder_labels("probing and demonstration are ordinary words")
 
     def test_marketplace_skill_version_is_current_release(self):
-        self.assertEqual(MARKET_METADATA["version"], "1.2.5")
+        self.assertEqual(MARKET_METADATA["version"], "1.2.6")
 
     def test_build_is_reproducible(self):
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
@@ -161,7 +161,9 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(meta["source"], "data-fabric-selfhost")
                 self.assertIn("name: data-fabric-access", entry.split("\n---\n", 1)[0])
                 self.assertIn("manage an existing source", entry.lower())
-                self.assertTrue(connector.read("icon.png").startswith(b"\x89PNG\r\n\x1a\n"))
+                connector_icon = connector.read("icon.png")
+                self.assertTrue(connector_icon.startswith(b"\x89PNG\r\n\x1a\n"))
+                self.assertEqual(standalone.read("icon.png"), connector_icon)
 
 
 if __name__ == "__main__":
