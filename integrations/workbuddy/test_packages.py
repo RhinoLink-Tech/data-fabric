@@ -157,7 +157,7 @@ class PackageTest(unittest.TestCase):
                 self.assertRegex(tool_reference, r"no Data Fabric tool result is\s+available")
                 self.assertIn("do not use a manually inferred SQL rewrite", tool_reference)
                 self.assertIn("自己部署", meta["description_zh"])
-                self.assertEqual(meta["version"], "1.2.0")
+                self.assertEqual(meta["version"], "1.2.1")
                 self.assertEqual(meta["source"], "data-fabric-selfhost")
                 self.assertIn("name: data-fabric-access", entry.split("\n---\n", 1)[0])
                 self.assertIn("manage an existing source", entry.lower())
