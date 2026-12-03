@@ -177,7 +177,7 @@ func (r *dataSourceRepository) Update(ctx context.Context, ds *model.DataSource)
 	}
 	result := r.db.WithContext(ctx).Model(&model.DataSource{}).
 		Where("id = ?", stored.ID).
-		Select("name", "type", "config", "status", "owner_id", "tenant_id").
+		Select("name", "type", "config", "status", "owner_id", "tenant_id", "shared_read_only").
 		Updates(stored)
 	if err := r.checkMutationResult(ctx, stored.ID, result); err != nil {
 		// The tenant/name constraint is the race-safe authority for uniqueness;

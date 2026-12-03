@@ -17,7 +17,7 @@ type LockedSourceUpdater interface {
 
 func (r *dataSourceRepository) UpdateSourceLocked(ctx context.Context, id string, fields []string, mutate func(*model.DataSource) error) (*model.DataSource, error) {
 	for _, field := range fields {
-		if field != "name" && field != "config" && field != "status" {
+		if field != "name" && field != "config" && field != "status" && field != "shared_read_only" {
 			return nil, errors.New("unsupported source update field")
 		}
 	}
@@ -74,7 +74,7 @@ func (r *dataSourceRepository) MutateSourceLocked(ctx context.Context, id string
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var ds model.DataSource
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "owner_id", "tenant_id").Where("id = ?", id).First(&ds).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "owner_id", "tenant_id", "shared_read_only").Where("id = ?", id).First(&ds).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrDataSourceNotFound
 		}

@@ -132,7 +132,7 @@ func TestMySQLUpgradePaths(t *testing.T) {
 			t.Fatalf("upgrade v1.2.0 schema: %v", err)
 		}
 		requireMySQLTenantIndex(t, db)
-		for _, column := range []string{"owner_id", "tenant_id"} {
+		for _, column := range []string{"owner_id", "tenant_id", "shared_read_only"} {
 			if !db.Migrator().HasColumn(&model.DataSource{}, column) {
 				t.Fatalf("new ownership column %q is missing", column)
 			}

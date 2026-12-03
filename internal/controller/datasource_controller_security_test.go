@@ -145,3 +145,105 @@ func TestDataSourceCreateErrorDoesNotExposeCredentials(t *testing.T) {
 		t.Fatalf("request log leaked a credential: %s", logs.String())
 	}
 }
+
+func TestSharedCatalogueResponsesHideOperatorConnectionMetadata(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	shared := &model.DataSource{
+		ID: "shared-source", Name: "approved-orders", Type: model.DatabaseTypePostgreSQL,
+		Status: model.DataSourceStatusActive, OwnerID: "operator", TenantID: "platform", SharedReadOnly: true,
+		Config: model.DataSourceConfig{Host: "catalog.internal", Port: 5432, Database: "approved", Username: "catalog_reader"},
+	}
+
+	tests := []struct {
+		name       string
+		claims     *security.Claims
+		wantHidden bool
+	}{
+		{name: "foreign authenticated caller", claims: &security.Claims{UserID: "eve", TenantID: "contoso"}, wantHidden: true},
+		{name: "administrator", claims: &security.Claims{UserID: "root", Roles: []string{security.AdminRole}}, wantHidden: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			controller := NewDataSourceController(&dataSourceControllerServiceStub{dataSource: shared})
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/v1/datasources/shared-source", nil)
+			ctx.Params = gin.Params{{Key: "id", Value: "shared-source"}}
+			ctx.Set("user_claims", tt.claims)
+
+			controller.GetDataSource(ctx)
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+			}
+			body := recorder.Body.String()
+			if !strings.Contains(body, `"sharedReadOnly":true`) {
+				t.Fatalf("shared marker missing: %s", body)
+			}
+			for _, hidden := range []string{"catalog.internal", "catalog_reader", `"ownerId":"operator"`, `"tenantId":"platform"`} {
+				if tt.wantHidden && strings.Contains(body, hidden) {
+					t.Errorf("foreign response leaked %q: %s", hidden, body)
+				}
+				if !tt.wantHidden && !strings.Contains(body, hidden) {
+					t.Errorf("admin response omitted %q: %s", hidden, body)
+				}
+			}
+			if tt.wantHidden && strings.Contains(body, `"config"`) {
+				t.Errorf("foreign response exposed a config object: %s", body)
+			}
+			if tt.wantHidden && (strings.Contains(body, `"ownerId"`) || strings.Contains(body, `"tenantId"`)) {
+				t.Errorf("foreign response exposed ownership metadata: %s", body)
+			}
+		})
+	}
+}
+
+func TestSharedCataloguePublicationRequiresAdministrator(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	regularClaims := &security.Claims{UserID: "alice", TenantID: "acme"}
+	tests := []struct {
+		name    string
+		method  string
+		path    string
+		body    string
+		stub    *dataSourceControllerServiceStub
+		handler func(*DataSourceController, *gin.Context)
+	}{
+		{
+			name:   "create",
+			method: http.MethodPost,
+			path:   "/api/v1/datasources",
+			body:   `{"name":"approved-orders","type":"postgresql","sharedReadOnly":true,"config":{"host":"catalog","port":5432,"database":"approved","username":"reader"}}`,
+			stub:   &dataSourceControllerServiceStub{createErr: service.ErrSharedReadOnlyAdminRequired},
+			handler: func(dc *DataSourceController, c *gin.Context) {
+				dc.CreateDataSource(c)
+			},
+		},
+		{
+			name:   "update",
+			method: http.MethodPut,
+			path:   "/api/v1/datasources/source-id",
+			body:   `{"sharedReadOnly":true}`,
+			stub:   &dataSourceControllerServiceStub{updateErr: service.ErrSharedReadOnlyAdminRequired},
+			handler: func(dc *DataSourceController, c *gin.Context) {
+				dc.UpdateDataSource(c)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			controller := NewDataSourceController(tt.stub)
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
+			ctx.Set("user_claims", regularClaims)
+			if tt.method == http.MethodPut {
+				ctx.Params = gin.Params{{Key: "id", Value: "source-id"}}
+			}
+
+			tt.handler(controller, ctx)
+			if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), "SHARED_READ_ONLY_ADMIN_REQUIRED") {
+				t.Fatalf("status/body = %d/%s, want 403 shared-catalogue error", recorder.Code, recorder.Body.String())
+			}
+		})
+	}
+}

@@ -113,9 +113,10 @@ func StampCaller(ds *model.DataSource, caller *Caller) {
 }
 
 // CanRead reports whether the caller may read or query through the data
-// source: admins read everything, owners read their own records, and members
-// of a real tenant read that tenant's records. Legacy rows are admin-only
-// because their original owner cannot be established safely.
+// source: admins read everything, authenticated callers can read explicit
+// operator-published shared read-only records, owners read their own records,
+// and members of a real tenant read that tenant's records. Legacy rows are
+// admin-only because their original owner cannot be established safely.
 func (c *Caller) CanRead(ds *model.DataSource) bool {
 	if ds == nil {
 		return false
@@ -125,6 +126,9 @@ func (c *Caller) CanRead(ds *model.DataSource) bool {
 	}
 	if c.StrictTenantIsolation {
 		return c.TenantID != "" && ds.TenantID == c.TenantID
+	}
+	if ds.SharedReadOnly {
+		return true
 	}
 	if ds.OwnerID != "" && ds.OwnerID == c.UserID {
 		return true
@@ -136,8 +140,10 @@ func (c *Caller) CanRead(ds *model.DataSource) bool {
 }
 
 // CanWrite reports whether the caller may modify or delete the data source:
-// only its owner or an admin. Same-tenant members get read sharing, not
-// write sharing. Legacy rows are admin-only.
+// only its owner or an admin. Shared read-only catalogue records are always
+// administrator-managed, even when an administrator publishes a previously
+// private record. Same-tenant members get read sharing, not write sharing.
+// Legacy rows are admin-only.
 func (c *Caller) CanWrite(ds *model.DataSource) bool {
 	if ds == nil {
 		return false
@@ -147,6 +153,9 @@ func (c *Caller) CanWrite(ds *model.DataSource) bool {
 	}
 	if c.StrictTenantIsolation {
 		return c.TenantID != "" && ds.TenantID == c.TenantID && ds.OwnerID != "" && ds.OwnerID == c.UserID
+	}
+	if ds.SharedReadOnly {
+		return false
 	}
 	return ds.OwnerID != "" && ds.OwnerID == c.UserID
 }

@@ -19,10 +19,10 @@ failures follow the existing best-effort audit policy.
 | Tool | Required | Optional | Purpose |
 | --- | --- | --- | --- |
 | `list_source_types` | — | `type`, `category`, `format`, `include_details` | Discover registered connector types, categories, formats and version-specific verification overview in this server build. Set include_details=true for operations, authentication disclosures and limitations. These are types, not configured data sources. |
-| `list_data_sources` | — | `limit` (1–1000, default 1000), `offset` (default 0) | List a page of the caller's data sources (own, tenant-shared, or everything for the local stdio identity). If `has_more` is true, call again with `offset` set to `next_offset`. |
+| `list_data_sources` | — | `limit` (1–1000, default 1000), `offset` (default 0) | List a page of the caller's data sources (own, tenant-shared, explicitly operator-published shared read-only, or everything for the local stdio identity). Shared entries disclose identity and status, not the operator's connection topology. If `has_more` is true, call again with `offset` set to `next_offset`. |
 | `execute_sql_query` | `datasource_id`, `sql` | `source_dialect`, `parameters` (≤ 64 items; each `null`/boolean/number/string), `batch_size` (default 100, capped at 10000), `count_mode` (`exact` default or `none` for MySQL/MariaDB/PostgreSQL/Trino), `timeout` (seconds; default 60, clamped to 1–1800), `execution_mode` (`pagination` or `streaming`) | Execute a read-only query. `pagination` re-executes bounded LIMIT/OFFSET pages and releases the source connection between batches; `streaming` holds a source cursor and source resources until completion. The default prefers streaming, but server configuration can override the requested path; inspect `executionMode` in the result. `parameters` are bound by the driver to `?` (MySQL) or `$1..$N` (PostgreSQL) placeholders — never interpolated into the SQL text. |
 | `fetch_next_batch` | `query_id`, `slug`, `token` | `batch_size` (optional; omitted retains the prior effective page size) | Fetch the next page from a previous `execute_sql_query` result. Explicit invalid sizes use 10000. Tokens are in-memory; they do not survive a gateway restart. |
-| `get_data_source_info` | `datasource_id` | — | One data source's non-secret connection details. |
+| `get_data_source_info` | `datasource_id` | — | One data source's non-secret connection details. A non-admin caller of a shared catalogue entry receives identity and status only. |
 | `list_manageable_data_sources` | — | `limit` (1–1000, default 1000), `offset` (default 0) | Remote-only management inventory; requires the management scope and any configured current grant. Filters by exact owner and tenant for non-admins, before pagination; admins may see additional sources. Returns only ID, name, type, status and caller-relative ownership. Deletion still requires ownership for administrators. Each later operation checks authorization again. |
 | `rename_data_source` | `datasource_id`, `name` | — | Rename an owned source; requires authenticated `data-fabric.sources.manage` scope. Remote HTTP only. |
 | `set_data_source_status` | `datasource_id`, `status` | — | Activate or deactivate an owned source; status is `active` or `inactive`. Requires authenticated `data-fabric.sources.manage` scope. Remote HTTP only. |
@@ -84,4 +84,8 @@ Tool failures reach the client through two distinct channels:
 `list_data_sources` and `get_data_source_info` build responses from an
 explicit allowlist of fields (id, name, type, status, host, port, database,
 timestamps). Stored credentials — password, username, and additional
-properties — are never included in any tool response.
+properties — are never included in any tool response. An operator-published
+shared read-only source is discoverable by every authenticated caller, but its
+connection metadata (host, port, database and ownership) is returned only to
+administrators; ordinary callers receive its identity, type, status and
+`shared_read_only` marker.

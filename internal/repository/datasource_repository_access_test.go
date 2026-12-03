@@ -11,8 +11,8 @@ import (
 
 // #9 repository-level scoping and per-tenant name uniqueness. The seeds below
 // cover every scope class: tenant member (alice/bob in acme), a foreign
-// tenant (carol in contoso), a tenantless owner (dave), and an admin-only
-// legacy row.
+// tenant (carol in contoso), a tenantless owner (dave), an admin-only legacy
+// row, and an explicit operator-published shared read-only entry.
 
 func seedScopeFixture(t *testing.T, repo DataSourceRepository) {
 	t.Helper()
@@ -23,6 +23,7 @@ func seedScopeFixture(t *testing.T, repo DataSourceRepository) {
 		{ID: "carol-pg", Name: "contoso-pg", Type: model.DatabaseTypePostgreSQL, Status: model.DataSourceStatusActive, OwnerID: "carol", TenantID: "contoso", Config: model.DataSourceConfig{Host: "db", Port: 5432}},
 		{ID: "dave-solo", Name: "dave-solo", Type: model.DatabaseTypeMySQL, Status: model.DataSourceStatusActive, OwnerID: "dave", Config: model.DataSourceConfig{Host: "db", Port: 3306}},
 		{ID: "legacy-shared", Name: "legacy-shared", Type: model.DatabaseTypeMySQL, Status: model.DataSourceStatusActive, Config: model.DataSourceConfig{Host: "db", Port: 3306}},
+		{ID: "operator-catalog", Name: "approved-orders", Type: model.DatabaseTypePostgreSQL, Status: model.DataSourceStatusActive, OwnerID: "operator", TenantID: "platform", SharedReadOnly: true, Config: model.DataSourceConfig{Host: "catalog-db", Port: 5432}},
 	}
 	for _, row := range rows {
 		if err := repo.Create(ctx, row); err != nil {
@@ -50,19 +51,19 @@ func TestGetAllAppliesAccessScope(t *testing.T) {
 		want  map[string]bool
 	}{
 		{"nil scope sees everything (admin / authorization disabled)", nil,
-			map[string]bool{"alice-olap": true, "bob-mysql": true, "carol-pg": true, "dave-solo": true, "legacy-shared": true}},
+			map[string]bool{"alice-olap": true, "bob-mysql": true, "carol-pg": true, "dave-solo": true, "legacy-shared": true, "operator-catalog": true}},
 		{"tenant member sees own and tenant rows", &AccessScope{OwnerID: "alice", TenantID: "acme"},
-			map[string]bool{"alice-olap": true, "bob-mysql": true}},
+			map[string]bool{"alice-olap": true, "bob-mysql": true, "operator-catalog": true}},
 		{"tenant member without own rows sees only the tenant", &AccessScope{OwnerID: "eve", TenantID: "acme"},
-			map[string]bool{"alice-olap": true, "bob-mysql": true}},
+			map[string]bool{"alice-olap": true, "bob-mysql": true, "operator-catalog": true}},
 		{"foreign tenant member sees only that tenant's rows", &AccessScope{OwnerID: "eve", TenantID: "contoso"},
-			map[string]bool{"carol-pg": true}},
-		{"member of no known tenant sees no rows", &AccessScope{OwnerID: "eve", TenantID: "globex"},
-			map[string]bool{}},
+			map[string]bool{"carol-pg": true, "operator-catalog": true}},
+		{"member of no known tenant sees the operator catalogue", &AccessScope{OwnerID: "eve", TenantID: "globex"},
+			map[string]bool{"operator-catalog": true}},
 		{"tenantless caller sees own rows, not other tenantless rows", &AccessScope{OwnerID: "bob"},
-			map[string]bool{"bob-mysql": true}},
+			map[string]bool{"bob-mysql": true, "operator-catalog": true}},
 		{"tenantless caller sees own tenantless row", &AccessScope{OwnerID: "dave"},
-			map[string]bool{"dave-solo": true}},
+			map[string]bool{"dave-solo": true, "operator-catalog": true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,13 +96,13 @@ func TestGetAllScopedTotalDrivesPagination(t *testing.T) {
 	_, repo := testRepository(t, vaultForTest(t))
 	seedScopeFixture(t, repo)
 
-	scope := &AccessScope{OwnerID: "alice", TenantID: "acme"} // 2 visible rows
+	scope := &AccessScope{OwnerID: "alice", TenantID: "acme"} // 3 visible rows including the catalogue
 	page, total, err := repo.GetAll(ctx, scope, "", 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page) != 2 || total != 2 {
-		t.Fatalf("page = %d rows, total = %d; want 2 rows of 2", len(page), total)
+	if len(page) != 2 || total != 3 {
+		t.Fatalf("page = %d rows, total = %d; want 2 rows of 3", len(page), total)
 	}
 }
 
@@ -110,21 +111,22 @@ func TestCountByStatusAppliesAccessScope(t *testing.T) {
 	_, repo := testRepository(t, vaultForTest(t))
 	seedScopeFixture(t, repo)
 
-	// Alice's scope: alice-olap (active), bob-mysql (inactive).
+	// Alice's scope: alice-olap (active), bob-mysql (inactive), and the
+	// operator catalogue (active).
 	counts, err := repo.CountByStatus(ctx, &AccessScope{OwnerID: "alice", TenantID: "acme"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts[model.DataSourceStatusActive] != 1 || counts[model.DataSourceStatusInactive] != 1 {
-		t.Fatalf("scoped counts = %v, want active=1 inactive=1", counts)
+	if counts[model.DataSourceStatusActive] != 2 || counts[model.DataSourceStatusInactive] != 1 {
+		t.Fatalf("scoped counts = %v, want active=2 inactive=1", counts)
 	}
 
 	all, err := repo.CountByStatus(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if all[model.DataSourceStatusActive] != 4 || all[model.DataSourceStatusInactive] != 1 {
-		t.Fatalf("unscoped counts = %v, want active=4 inactive=1", all)
+	if all[model.DataSourceStatusActive] != 5 || all[model.DataSourceStatusInactive] != 1 {
+		t.Fatalf("unscoped counts = %v, want active=5 inactive=1", all)
 	}
 }
 
@@ -185,7 +187,7 @@ func TestRetireLegacyNameIndexIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', created_at datetime, updated_at datetime)").Error; err != nil {
+	if err := db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', shared_read_only boolean not null default false, created_at datetime, updated_at datetime)").Error; err != nil {
 		t.Fatal(err)
 	}
 

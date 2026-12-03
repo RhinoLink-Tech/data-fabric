@@ -157,6 +157,34 @@ func TestCreateDataSourceStampsCallerOwnership(t *testing.T) {
 		}
 	})
 
+	t.Run("only an administrator may publish a shared read-only source", func(t *testing.T) {
+		nonAdminRepo := &authzRepositoryStub{}
+		nonAdminService := newAuthzService(nonAdminRepo)
+		_, err := nonAdminService.CreateDataSource(ctx, &security.Caller{UserID: "alice", TenantID: "acme"}, &CreateDataSourceRequest{
+			Name: "approved-orders", Type: model.DatabaseTypePostgreSQL, SharedReadOnly: true,
+			Config: model.DataSourceConfig{Host: "catalog", Port: 5432},
+		})
+		if !errors.Is(err, ErrSharedReadOnlyAdminRequired) {
+			t.Fatalf("non-admin shared create error = %v, want ErrSharedReadOnlyAdminRequired", err)
+		}
+		if len(nonAdminRepo.created) != 0 {
+			t.Fatal("non-admin shared create reached repository")
+		}
+
+		adminRepo := &authzRepositoryStub{}
+		adminService := newAuthzService(adminRepo)
+		created, err := adminService.CreateDataSource(ctx, &security.Caller{UserID: "root", Roles: []string{security.AdminRole}}, &CreateDataSourceRequest{
+			Name: "approved-orders", Type: model.DatabaseTypePostgreSQL, SharedReadOnly: true,
+			Config: model.DataSourceConfig{Host: "catalog", Port: 5432},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !created.SharedReadOnly || len(adminRepo.created) != 1 {
+			t.Fatalf("admin shared create = %+v, repository writes = %d", created, len(adminRepo.created))
+		}
+	})
+
 	t.Run("name collision is checked within the caller's tenant bucket", func(t *testing.T) {
 		repo := &authzRepositoryStub{byName: map[string]*model.DataSource{
 			"contoso\x00warehouse": authzFixture(),
@@ -212,6 +240,14 @@ func TestGetDataSourceEnforcesReadGate(t *testing.T) {
 	if _, err := svc.GetDataSource(ctx, &security.Caller{UserID: "eve"}, id); !errors.Is(err, security.ErrDataSourceAccessDenied) {
 		t.Fatalf("legacy source read error = %v, want ErrDataSourceAccessDenied", err)
 	}
+
+	shared := authzFixture()
+	shared.SharedReadOnly = true
+	shared.OwnerID, shared.TenantID = "operator", "platform"
+	svc = newAuthzService(&authzRepositoryStub{existing: shared})
+	if _, err := svc.GetDataSource(ctx, &security.Caller{UserID: "eve", TenantID: "contoso"}, id); err != nil {
+		t.Fatalf("shared catalogue source rejected a foreign caller: %v", err)
+	}
 }
 
 func TestUpdateDataSourceWriteGate(t *testing.T) {
@@ -242,8 +278,51 @@ func TestUpdateDataSourceWriteGate(t *testing.T) {
 		}
 	})
 
+	t.Run("owner cannot publish a private source into the shared catalogue", func(t *testing.T) {
+		repo := &authzRepositoryStub{existing: authzFixture()}
+		svc := newAuthzService(repo)
+		shared := true
+		_, err := svc.UpdateDataSource(ctx, &security.Caller{UserID: "alice", TenantID: "acme"}, id, &UpdateDataSourceRequest{SharedReadOnly: &shared})
+		if !errors.Is(err, ErrSharedReadOnlyAdminRequired) {
+			t.Fatalf("error = %v, want ErrSharedReadOnlyAdminRequired", err)
+		}
+		if len(repo.updated) != 0 {
+			t.Fatal("non-admin catalogue publication reached the repository")
+		}
+	})
+
+	t.Run("admin can publish and unpublish the shared catalogue", func(t *testing.T) {
+		repo := &authzRepositoryStub{existing: authzFixture()}
+		svc := newAuthzService(repo)
+		shared := true
+		admin := &security.Caller{UserID: "root", Roles: []string{security.AdminRole}}
+		updated, err := svc.UpdateDataSource(ctx, admin, id, &UpdateDataSourceRequest{SharedReadOnly: &shared})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !updated.SharedReadOnly || len(repo.updated) != 1 || !repo.updated[0].SharedReadOnly {
+			t.Fatalf("admin catalogue publication = %+v, writes = %+v", updated, repo.updated)
+		}
+	})
+
+	t.Run("a shared source is not writable by its non-admin owner", func(t *testing.T) {
+		sharedSource := authzFixture()
+		sharedSource.SharedReadOnly = true
+		repo := &authzRepositoryStub{existing: sharedSource}
+		svc := newAuthzService(repo)
+		_, err := svc.UpdateDataSource(ctx, &security.Caller{UserID: "alice", TenantID: "acme"}, id, &UpdateDataSourceRequest{Name: &newName})
+		if !errors.Is(err, security.ErrDataSourceAccessDenied) {
+			t.Fatalf("error = %v, want ErrDataSourceAccessDenied", err)
+		}
+		if len(repo.updated) != 0 {
+			t.Fatal("shared source mutation reached repository")
+		}
+	})
+
 	legacy := authzFixture()
 	legacy.OwnerID, legacy.TenantID = "", ""
+	shared := authzFixture()
+	shared.SharedReadOnly = true
 
 	t.Run("non-admin cannot update legacy row", func(t *testing.T) {
 		repo := &authzRepositoryStub{existing: legacy}
@@ -276,6 +355,8 @@ func TestDataSourceMutationsEnforceWriteGate(t *testing.T) {
 	id := authzFixture().ID
 	legacy := authzFixture()
 	legacy.OwnerID, legacy.TenantID = "", ""
+	shared := authzFixture()
+	shared.SharedReadOnly = true
 
 	mutations := []struct {
 		name string
@@ -295,6 +376,8 @@ func TestDataSourceMutationsEnforceWriteGate(t *testing.T) {
 		{"admin", &security.Caller{UserID: "root", Roles: []string{security.AdminRole}}, authzFixture(), nil},
 		{"tenant member", &security.Caller{UserID: "bob", TenantID: "acme"}, authzFixture(), security.ErrDataSourceAccessDenied},
 		{"legacy row non-admin", &security.Caller{UserID: "bob", TenantID: "acme"}, legacy, security.ErrDataSourceAccessDenied},
+		{"shared source owner non-admin", &security.Caller{UserID: "alice", TenantID: "acme"}, shared, security.ErrDataSourceAccessDenied},
+		{"shared source admin", &security.Caller{UserID: "root", Roles: []string{security.AdminRole}}, shared, nil},
 	}
 	for _, mutation := range mutations {
 		for _, tt := range callers {

@@ -14,6 +14,10 @@ func ownerSource() *model.DataSource {
 	return &model.DataSource{ID: "ds-1", Name: "warehouse", OwnerID: "alice", TenantID: "acme"}
 }
 
+func sharedCatalogueSource() *model.DataSource {
+	return &model.DataSource{ID: "catalog-1", Name: "approved-orders", OwnerID: "operator", TenantID: "platform", SharedReadOnly: true}
+}
+
 func TestCallerCanReadMatrix(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -33,6 +37,11 @@ func TestCallerCanReadMatrix(t *testing.T) {
 		{"foreign user denied", &Caller{UserID: "eve", TenantID: "contoso"}, ownerSource(), false},
 		{"owner keeps access with a foreign tenant claim", &Caller{UserID: "alice", TenantID: "contoso"}, ownerSource(), true},
 		{"tenantless user denied on tenant row", &Caller{UserID: "bob"}, ownerSource(), false},
+
+		// Operator-published catalogue entries are deliberately readable across
+		// tenants, including for callers without a tenant claim.
+		{"foreign user reads shared catalogue", &Caller{UserID: "eve", TenantID: "contoso"}, sharedCatalogueSource(), true},
+		{"tenantless user reads shared catalogue", &Caller{UserID: "eve"}, sharedCatalogueSource(), true},
 
 		// Legacy rows have no verifiable owner and are visible only to admins.
 		{"legacy row denied to regular user", &Caller{UserID: "eve", TenantID: "contoso"}, &model.DataSource{ID: "legacy"}, false},
@@ -65,6 +74,9 @@ func TestCallerCanWriteMatrix(t *testing.T) {
 		// Tenant membership grants read sharing only, not write sharing.
 		{"tenant member cannot write tenant row", &Caller{UserID: "bob", TenantID: "acme"}, ownerSource(), false},
 		{"foreign user cannot write", &Caller{UserID: "eve", TenantID: "contoso"}, ownerSource(), false},
+		{"original owner cannot write shared catalogue", &Caller{UserID: "operator", TenantID: "platform"}, sharedCatalogueSource(), false},
+		{"foreign user cannot write shared catalogue", &Caller{UserID: "eve", TenantID: "contoso"}, sharedCatalogueSource(), false},
+		{"admin writes shared catalogue", &Caller{UserID: "root", Roles: []string{AdminRole}}, sharedCatalogueSource(), true},
 
 		// Legacy rows are writable only by administrators.
 		{"legacy row not writable by non-admin", &Caller{UserID: "bob"}, &model.DataSource{ID: "legacy"}, false},

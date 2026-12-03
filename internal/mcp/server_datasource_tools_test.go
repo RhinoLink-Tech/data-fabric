@@ -11,6 +11,7 @@ import (
 
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
 	"github.com/RhinoLink-Tech/data-fabric/internal/repository"
+	"github.com/RhinoLink-Tech/data-fabric/internal/security"
 )
 
 // secretMarker is planted in every credential-bearing field of the fake
@@ -73,6 +74,14 @@ func sourceWithSecrets() *model.DataSource {
 			},
 		},
 	}
+}
+
+func sharedCatalogueWithSecrets() *model.DataSource {
+	source := sourceWithSecrets()
+	source.SharedReadOnly = true
+	source.OwnerID = "operator"
+	source.TenantID = "platform"
+	return source
 }
 
 func resultText(t *testing.T, result *mcp.CallToolResult) string {
@@ -141,6 +150,51 @@ func TestGetDataSourceInfoOmitsStoredCredentials(t *testing.T) {
 	}
 	if !strings.Contains(text, `"id":"ds-1"`) || !strings.Contains(text, `"database":"sample"`) {
 		t.Errorf("response is missing allowlisted fields: %s", text)
+	}
+}
+
+// Shared catalogue entries must be usable by a caller from another tenant but
+// must not disclose the operator's connection topology. The MCP interface is
+// intentionally stricter than normal private-source management responses.
+func TestSharedCatalogueOmitsConnectionDetailsForForeignCaller(t *testing.T) {
+	shared := sharedCatalogueWithSecrets()
+	srv := NewMCPServer(nil, listingRepoStub{sources: []*model.DataSource{shared}}, &stubTableDescriber{})
+	ctx := context.WithValue(context.Background(), callerContextKey{}, &security.Caller{UserID: "eve", TenantID: "contoso"})
+
+	listResult, err := srv.handleListDataSources(ctx, callToolRequest("list_data_sources", nil))
+	if err != nil || listResult.IsError {
+		t.Fatalf("shared list = %+v, %v", listResult, err)
+	}
+	var listPayload struct {
+		DataSources []map[string]any `json:"data_sources"`
+	}
+	if err := json.Unmarshal([]byte(resultText(t, listResult)), &listPayload); err != nil {
+		t.Fatal(err)
+	}
+	if len(listPayload.DataSources) != 1 || listPayload.DataSources[0]["shared_read_only"] != true {
+		t.Fatalf("shared list payload = %#v", listPayload)
+	}
+	for _, key := range []string{"host", "port", "database", "username", "password", "owner_id", "tenant_id"} {
+		if _, found := listPayload.DataSources[0][key]; found {
+			t.Errorf("foreign shared list leaked %q: %#v", key, listPayload.DataSources[0])
+		}
+	}
+
+	infoResult, err := srv.handleGetDataSourceInfo(ctx, callToolRequest("get_data_source_info", map[string]any{"datasource_id": shared.ID}))
+	if err != nil || infoResult.IsError {
+		t.Fatalf("shared detail = %+v, %v", infoResult, err)
+	}
+	var info map[string]any
+	if err := json.Unmarshal([]byte(resultText(t, infoResult)), &info); err != nil {
+		t.Fatal(err)
+	}
+	if info["shared_read_only"] != true {
+		t.Fatalf("shared detail marker missing: %#v", info)
+	}
+	for _, key := range []string{"host", "port", "database", "username", "password", "owner_id", "tenant_id"} {
+		if _, found := info[key]; found {
+			t.Errorf("foreign shared detail leaked %q: %#v", key, info)
+		}
 	}
 }
 

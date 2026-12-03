@@ -8,8 +8,9 @@ import (
 )
 
 // AccessScope narrows list and count queries to the data sources a non-admin
-// caller may see (#9): own records and records of the caller's real tenant.
-// A nil scope means no restriction (admin or authorization-disabled mode).
+// caller may see (#9): own records, records of the caller's real tenant, and
+// the explicitly operator-published shared read-only catalogue. A nil scope
+// means no restriction (admin or authorization-disabled mode).
 type AccessScope struct {
 	OwnerID               string
 	TenantID              string
@@ -39,9 +40,9 @@ func (s *AccessScope) apply(query *gorm.DB) *gorm.DB {
 		return byteEqual(query, "tenant_id", s.TenantID)
 	}
 	if s.TenantID == "" {
-		return query.Where("owner_id = ?", s.OwnerID)
+		return query.Where("owner_id = ? OR shared_read_only = ?", s.OwnerID, true)
 	}
-	return query.Where("owner_id = ? OR tenant_id = ?", s.OwnerID, s.TenantID)
+	return query.Where("owner_id = ? OR tenant_id = ? OR shared_read_only = ?", s.OwnerID, s.TenantID, true)
 }
 
 // legacyNameIndex is the pre-#9 single-column unique index that made data
