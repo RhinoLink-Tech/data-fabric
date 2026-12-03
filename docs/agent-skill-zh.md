@@ -22,7 +22,7 @@
    ```sh
    codex mcp add data-fabric \
      --url https://data-fabric.example.com/mcp \
-     --oauth-client-id data-fabric-native-client
+     --oauth-client-id data-fabric-codex
    codex mcp login data-fabric \
      --scopes 'profile,data-fabric.query,email,offline_access'
    ```
