@@ -27,7 +27,7 @@ The connector uses bilingual name and examples, so `minWorkbuddyVersion` is 4.24
 
 ### Skill v1.2.5 release note
 
-This Skill release adds the connector-recovery contract: if Data Fabric is unavailable, expired, or requires authorization, the Skill must say that Data Fabric was not called, direct the user to reconnect and finish browser authorization, then rediscover tools. It must not present a model-generated SQL rewrite, source list, schema, or query result as a verified Data Fabric result. This source-package version is ready for a future marketplace update; building the ZIP files neither uploads nor submits them to WorkBuddy.
+This Skill release adds the connector-recovery contract: if Data Fabric is unavailable, expired, or requires authorization, the Skill must say that Data Fabric was not called, direct the user to reconnect and finish browser authorization, then rediscover tools. It must not present a model-generated SQL rewrite, source list, schema, or query result as a verified Data Fabric result. The separately versioned self-hosted connector is v1.2.1 and bundles this v1.2.5 Skill. These source-package versions are ready for a future marketplace update; building the ZIP files neither uploads nor submits them to WorkBuddy.
 
 ## Capabilities and deployment version
 

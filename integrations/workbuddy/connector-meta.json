@@ -3,7 +3,7 @@
   "source": "data-fabric-selfhost",
   "type": "mcp",
   "auth_mode": "token",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "minWorkbuddyVersion": "4.24.0",
   "name_zh": "Data Fabric 自部署连接",
   "name_en": "Data Fabric Self-hosted",
