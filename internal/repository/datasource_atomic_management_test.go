@@ -120,7 +120,7 @@ func TestScopedIdentityUsesByteEqualityEvenWithSQLiteNoCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text collate nocase, tenant_id text collate nocase, created_at datetime, updated_at datetime)").Error; err != nil {
+	if err = db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text collate nocase, tenant_id text collate nocase, shared_read_only boolean not null default false, created_at datetime, updated_at datetime)").Error; err != nil {
 		t.Fatal(err)
 	}
 	repo, err := NewDataSourceRepository(db, vaultForTest(t))

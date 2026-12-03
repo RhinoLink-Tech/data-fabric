@@ -40,10 +40,10 @@ func (p *invalidatorStub) InvalidateDataSource(string) error { p.calls++; return
 func TestUpdateAtomicityRecoveryAndRevocation(t *testing.T) {
 	var db *gorm.DB
 	var e error
-	ddl := `CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', created_at datetime, updated_at datetime, UNIQUE (tenant_id, name))`
+	ddl := `CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', shared_read_only boolean not null default false, created_at datetime, updated_at datetime, UNIQUE (tenant_id, name))`
 	if dsn := os.Getenv("DF_ONBOARDING_UPDATE_TEST_MYSQL_DSN"); dsn != "" {
 		db, e = gorm.Open(mysql.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-		ddl = `CREATE TABLE data_sources (id varchar(36) primary key, name varchar(255), type varchar(80), config json not null, status varchar(20), owner_id varchar(255) not null default '', tenant_id varchar(255) not null default '', created_at datetime(6), updated_at datetime(6), UNIQUE KEY uniq_tenant_name (tenant_id, name))`
+		ddl = `CREATE TABLE data_sources (id varchar(36) primary key, name varchar(255), type varchar(80), config json not null, status varchar(20), owner_id varchar(255) not null default '', tenant_id varchar(255) not null default '', shared_read_only tinyint(1) not null default 0, created_at datetime(6), updated_at datetime(6), UNIQUE KEY uniq_tenant_name (tenant_id, name))`
 	} else {
 		db, e = gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "test.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	}

@@ -139,7 +139,7 @@ func TestManageableSourceToolFiltersBeforePagingWithRealRepository(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, status text, owner_id text, tenant_id text, config text, created_at datetime, deleted_at datetime)").Error; err != nil {
+	if err := db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, status text, owner_id text, tenant_id text, shared_read_only boolean not null default false, config text, created_at datetime, deleted_at datetime)").Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range []struct{ id, owner, tenant string }{
