@@ -94,11 +94,15 @@ def main():
         field.update({"key": "DATA_FABRIC_BASE_URL", "label": "HTTPS 服务根地址", "label_en": "HTTPS service base URL", "placeholder": "https://data-fabric.example.com", "description": "粘贴完整 HTTPS 服务根地址，可包含端口；不要包含 /mcp 或末尾斜杠。客户端需要能访问服务并信任证书。", "description_en": "Enter the full HTTPS service base URL with optional port, without /mcp or a trailing slash. The client must reach and trust the service."})
         connector["mcp.json"] = json.dumps(config, ensure_ascii=False, indent=2).encode("utf-8")
         connector["token-schema.json"] = json.dumps(form, ensure_ascii=False, indent=2).encode("utf-8")
-    connector["icon.png"] = (ROOT / "assets" / "data-fabric-icon.png").read_bytes()
+    icon = (ROOT / "assets" / "data-fabric-icon.png").read_bytes()
+    connector["icon.png"] = icon
     connector.update({"skills/data-fabric-access/" + name: value for name, value in skill.items()})
     write_zip(output / "data-fabric-workbuddy-connector.zip", connector)
-    write_zip(output / "data-fabric-workbuddy-skill.zip",
-              {"data-fabric-access/" + name: value for name, value in skill.items()})
+    standalone = {"data-fabric-access/" + name: value for name, value in skill.items()}
+    # WorkBuddy standalone Skill uploads use a root-level icon. Keep this byte-for-byte
+    # identical to the connector asset so either installation path keeps its identity.
+    standalone["icon.png"] = icon
+    write_zip(output / "data-fabric-workbuddy-skill.zip", standalone)
     print("Created WorkBuddy connector and standalone skill packages in", output)
 
 
