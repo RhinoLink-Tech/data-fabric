@@ -61,7 +61,7 @@ browser flow:
 ```sh
 codex mcp add data-fabric \
   --url https://data-fabric.example.com/mcp \
-  --oauth-client-id data-fabric-native-client
+  --oauth-client-id data-fabric-codex
 
 # Request the least privilege needed for the first read-only connection.
 codex mcp login data-fabric \

@@ -7,4 +7,4 @@
 url = "https://data-fabric.example.com/mcp"
 
 [mcp_servers.data-fabric.oauth]
-client_id = "data-fabric-native-client"
+client_id = "data-fabric-codex"
