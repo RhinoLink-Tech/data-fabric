@@ -58,6 +58,18 @@ use the advertised names and argument schemas rather than assuming a prefix.
 If the required tools are missing, explain which connection or capability is
 needed. Do not invent a tool, source ID, or successful query result.
 
+If the client says that the Data Fabric connector is unavailable, expired, or
+needs authorization, stop before answering from a presumed Data Fabric result.
+Say explicitly that Data Fabric was not called. In WorkBuddy, direct the user
+to its connector management area to reconnect the Data Fabric connector and
+complete the identity-provider authorization in the browser; do not ask them
+to paste an access token, database credential, or browser URL into chat. After
+they reconnect, rediscover the advertised tools before retrying the original
+request. Do not substitute a model-generated SQL rewrite, schema, source list,
+or query output and present it as a Data Fabric result. In particular, a
+requested dialect conversion is not a verified `translate_sql` result until
+that tool has been discovered and called.
+
 List the caller's visible sources. Use a clearly identified source from the
 request or existing context; when several sources plausibly match, ask the
 user to choose using their returned names and IDs. An empty list means no
