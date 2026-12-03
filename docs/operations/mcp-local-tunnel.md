@@ -60,6 +60,14 @@ certificate verification as a shortcut. The public path must reach `/mcp`.
 Test the public endpoint with a valid token and confirm an unauthenticated
 request is rejected. Store tunnel and identity credentials outside the repo.
 
+For Streamable HTTP, configure every reverse proxy and tunnel in the public
+path to preserve an idle `/mcp` event stream: disable request/response
+buffering for that route and set upstream read/send deadlines to at least 15
+minutes. Keep this exception scoped to `/mcp`; do not weaken timeout or route
+policy for identity, management, or unrelated endpoints. If the client reports
+an `unexpected EOF` or a public `520` after an otherwise successful OAuth
+login, inspect the proxy and tunnel timeout before replacing credentials.
+
 ## Restart and recovery
 
 Services use `restart: unless-stopped`; Docker and the tunnel connector must

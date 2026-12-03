@@ -67,4 +67,15 @@ func TestWorkBuddyIdentityProxyContract(t *testing.T) {
 	if !strings.Contains(text, "location / { return 404; }") {
 		t.Error("proxy must deny unlisted routes")
 	}
+	for _, setting := range []string{
+		"proxy_http_version 1.1;",
+		"proxy_request_buffering off;",
+		"proxy_buffering off;",
+		"proxy_read_timeout 15m;",
+		"proxy_send_timeout 15m;",
+	} {
+		if !strings.Contains(text, setting) || !strings.Contains(string(fixture), setting) {
+			t.Errorf("template and fixture must preserve MCP streaming setting %q", setting)
+		}
+	}
 }
