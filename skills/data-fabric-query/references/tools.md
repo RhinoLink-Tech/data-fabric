@@ -187,6 +187,15 @@ translation tools do not prevent a native-dialect query. Missing required
 discovery, metadata, validation, or execution capabilities must be reported;
 use a verified equivalent adapter or user-supplied schema where appropriate.
 
+When WorkBuddy or another client reports that the Data Fabric connector needs
+authorization, is expired, or is unavailable, no Data Fabric tool result is
+available. Stop the requested tool-backed operation and have the user reconnect
+the connector through that client's connector-management UI, completing the
+provider's browser authorization there. Never request tokens, database
+credentials, or an authorization URL in chat. After reconnecting, rediscover
+the tools before retrying; do not use a manually inferred SQL rewrite as if it
+were the output of `translate_sql`.
+
 MCP success payloads are normally JSON text inside a result's `content` text
 blocks; an adapter may expose that JSON directly. Inspect the wrapper before
 parsing the payload:
