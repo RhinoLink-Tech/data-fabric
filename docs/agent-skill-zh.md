@@ -6,7 +6,7 @@
 
 ## 准备连接
 
-准备客户端可访问的 HTTPS `/mcp` 地址和身份提供方签发的访问 token。执行数据查询时还需准备已有读取权限的数据源；只做 SQL 转换不需要数据源。token 的 issuer、audience 和 scope 必须符合网关配置，默认 scope 为 `data-fabric.query`。测试证书需要客户端信任。使用 JWT 访问 token，管理 token 用于 REST API。访问 token 过期后从身份提供方重新获取。部署和 token 配置见 [MCP 部署指南](mcp-deployment.md#5-prepare-management-and-mcp-access-tokens)。
+准备客户端可访问的 HTTPS `/mcp` 地址和被部署接受的 OIDC 身份。执行数据查询时还需准备已有读取权限的数据源；只做 SQL 转换不需要数据源。网关会校验 issuer、audience 和 scope，默认需要 `data-fabric.query`。客户端需要信任网关证书。优先使用浏览器 OAuth，让令牌由客户端保存；也可以只从本地环境提供身份提供方签发的 JWT。管理 token 只用于 REST API，不能替代 MCP 身份。部署配置见 [MCP 部署指南](mcp-deployment.md#client-configuration)。
 
 下载 Data Fabric 仓库或发布源码包，保留完整的 `skills/data-fabric-query/` 目录，包括 `SKILL.md`、`references/` 和 `LICENSE.txt`。
 
@@ -17,7 +17,19 @@
 ## Codex
 
 1. 将整个 `data-fabric-query/` 目录复制到要使用该技能的项目的 `.agents/skills/` 下。项目内的路径应为 `.agents/skills/data-fabric-query/SKILL.md`。
-2. 在启动 Codex 的环境中设置 `MCP_ACCESS_TOKEN`。将实际 HTTPS 地址替换到 [Codex 配置示例](../examples/mcp-clients/codex.config.toml)，再把该配置段加入 Codex 的 `config.toml`。也可以在 Codex CLI 中执行以下命令添加同一个连接。
+2. 优先方案：如果部署提供了专用的原生 OAuth 客户端，使用公开 Client ID 注册，并在浏览器完成授权。Skill 和项目配置中不会保存 bearer token。
+
+   ```sh
+   codex mcp add data-fabric \
+     --url https://data-fabric.example.com/mcp \
+     --oauth-client-id data-fabric-native-client
+   codex mcp login data-fabric \
+     --scopes 'profile,data-fabric.query,email,offline_access'
+   ```
+
+   身份提供方前置条件、最小权限 scope 与刷新排障见[原生 OAuth 指南](mcp-oauth-discovery.md#native-codex-client-with-browser-oauth)。不要将 client secret、访问 token 或授权回调地址写进仓库。
+
+   兼容方案：只在启动 Codex 的环境中设置 `MCP_ACCESS_TOKEN`。将实际 HTTPS 地址替换到 [Codex bearer-token 配置示例](../examples/mcp-clients/codex.config.toml)，再把该配置段加入 Codex 的 `config.toml`。也可以在 Codex CLI 中执行以下命令添加同一个连接。
 
    ```sh
    codex mcp add data-fabric --url https://data-fabric.example.com/mcp --bearer-token-env-var MCP_ACCESS_TOKEN

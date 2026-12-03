@@ -22,6 +22,79 @@ verify resource indicator support end to end. This setting does not grant source
 management permission, create user accounts or make an identity provider safe
 to expose publicly.
 
+## Native Codex client with browser OAuth
+
+For a desktop client such as Codex, prefer a dedicated **public native OAuth
+client** over copying a bearer token into a shell or configuration file. This is
+an identity-provider operation; Data Fabric remains the protected resource and
+does not create OAuth clients by itself.
+
+Configure the identity-provider client with all of the following controls:
+
+- Authorization Code flow enabled; direct/password grants and service accounts
+  disabled.
+- Public client with PKCE required using `S256`; there is no client secret to
+  distribute or store in a Skill, connector package, repository, or chat.
+- A loopback-native callback only. For providers such as Keycloak that require
+  a pattern to allow a dynamically selected local port, restrict it to
+  `http://127.0.0.1/*`. Do not add public HTTPS URLs, wildcard hosts, custom
+  schemes, or another application's callbacks to this client.
+- An access-token audience exactly matching the deployment's configured MCP
+  audience. Map the deployment's tenant and authorization claims as well. For
+  a query-only first connection, grant `data-fabric.query`; grant
+  `data-fabric.sources.manage` only to a client, role, or audience explicitly
+  permitted to start data-source management workflows.
+- If the client requests refresh tokens, allow its controlled
+  `offline_access` scope. Otherwise it must send the user back through browser
+  OAuth when the session expires. Do not work around `invalid_scope` by
+  embedding a long-lived bearer token.
+
+The provider and gateway must agree on issuer, audience, required scopes,
+tenant mapping, and source-level grants. The client ID is public metadata; all
+other credentials remain outside the repository. Existing deployments that use
+a deliberate legacy-audience transition must follow the transition rules above
+rather than adding an unrestricted audience mapper.
+
+With a supported Codex CLI, register the native client and complete its local
+browser flow:
+
+```sh
+codex mcp add data-fabric \
+  --url https://data-fabric.example.com/mcp \
+  --oauth-client-id data-fabric-native-client
+
+# Request the least privilege needed for the first read-only connection.
+codex mcp login data-fabric \
+  --scopes 'profile,data-fabric.query,email,offline_access'
+
+codex mcp get data-fabric
+```
+
+Use the CLI registration rather than copying an authorization URL, callback
+code, or token into `config.toml`. The checked-in
+[`codex-oauth.config.toml`](../examples/mcp-clients/codex-oauth.config.toml)
+shows only the stable, non-secret shape. When the protected-resource metadata
+is available, let Codex discover it from the `401` challenge; do not also pass
+an explicit `--oauth-resource` value, which can cause a duplicate resource
+parameter in clients that already perform discovery.
+
+Verify the connection in a fresh Codex session by listing the permitted source
+types or supported SQL dialects, then run a small read-only query against a
+synthetic or otherwise approved source. Confirm that a caller without the
+query scope, with the wrong audience, or from another tenant is denied. Do not
+use a production source just to validate OAuth.
+
+### Native-client troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| `invalid_scope` during refresh | The native client must be allowed to request every scope in the authorization request, including `offline_access` when refresh is enabled. Re-authorize after correcting the client; never paste a replacement token into the package. |
+| `Auth required` after a successful browser callback | Compare the issued access token's issuer, configured MCP audience, `data-fabric.query` scope, tenant claim, and source grant with the gateway configuration. |
+| Intermittent `GET /mcp` event-stream `520` | Treat this as a proxy/tunnel reliability defect even when an individual tool retries successfully. Verify the reverse proxy forwards Streamable HTTP's session/event traffic before advertising a seamless desktop-client experience. |
+
+See [the Skill guide](agent-skill.md#codex) for installing the client-neutral
+workflow after the MCP connection is working.
+
 
 The optional WorkBuddy identity proxy template forwards exactly the two
 protected-resource metadata paths to the gateway, preserving its fixed public

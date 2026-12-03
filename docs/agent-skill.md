@@ -10,14 +10,14 @@ inspect schema, validate read-only SQL, and retrieve bounded result batches.
 
 [中文接入指南](agent-skill-zh.md)
 
-Use a reachable HTTPS Streamable HTTP endpoint ending in `/mcp` and an access
-token issued by the deployment's OIDC provider. Data queries also require a
-source the caller can read; SQL-only conversion does not. The gateway checks
-the configured issuer, audience, and scopes, including `data-fabric.query` by default. Trust the gateway's
-certificate in the client and obtain a fresh token from the provider when
-it expires. Use the provider's JWT access token and reserve the management
-token for the REST API. See the
-[MCP deployment guide](mcp-deployment.md#5-prepare-management-and-mcp-access-tokens).
+Use a reachable HTTPS Streamable HTTP endpoint ending in `/mcp` and an OIDC
+identity accepted by the deployment. Data queries also require a source the
+caller can read; SQL-only conversion does not. The gateway checks the
+configured issuer, audience, and scopes, including `data-fabric.query` by
+default. Trust the gateway certificate in the client. Use either a browser
+OAuth flow that keeps tokens in the client or a provider-issued JWT supplied
+only from the local environment; reserve the management token for the REST
+API. See the [MCP deployment guide](mcp-deployment.md#client-configuration).
 
 Obtain the repository checkout or a release source archive. Install the
 complete `skills/data-fabric-query/` directory with its `references/`
@@ -37,10 +37,22 @@ database. See [conversion examples](../skills/data-fabric-query/references/sql-a
 1. Copy `data-fabric-query/` into `.agents/skills/` in the project where you
    want to use it. The resulting path is
    `.agents/skills/data-fabric-query/SKILL.md`.
-2. Set `MCP_ACCESS_TOKEN` in the environment that launches Codex. Update the
-   URL in the [Codex example](../examples/mcp-clients/codex.config.toml) and
-   add that block to your Codex `config.toml`, or register the same server
-   using the CLI.
+2. Preferred: if the deployment exposes a dedicated native OAuth client,
+   register it with its public client ID and complete the browser flow. This
+   stores no bearer token in the Skill or project configuration.
+
+   ```sh
+   codex mcp add data-fabric \
+     --url https://data-fabric.example.com/mcp \
+     --oauth-client-id data-fabric-native-client
+   codex mcp login data-fabric \
+     --scopes 'profile,data-fabric.query,email,offline_access'
+   ```
+
+   Follow the deployment's [native OAuth guide](mcp-oauth-discovery.md#native-codex-client-with-browser-oauth) for the identity-provider prerequisites, least-privilege scopes, and refresh troubleshooting. Do not add a client secret, access token, or an authorization callback URL to this repository.
+
+   Fallback: set `MCP_ACCESS_TOKEN` only in the environment that launches
+   Codex. Update the URL in the [Codex bearer-token example](../examples/mcp-clients/codex.config.toml) and add that block to your Codex `config.toml`, or register the same server using the CLI.
 
    ```sh
    codex mcp add data-fabric --url https://data-fabric.example.com/mcp --bearer-token-env-var MCP_ACCESS_TOKEN
