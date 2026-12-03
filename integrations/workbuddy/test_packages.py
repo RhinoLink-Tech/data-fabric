@@ -15,6 +15,7 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PLACEHOLDER_LABELS = re.compile("\\b(?:candidate|demo|probe)\\b")
+MARKET_METADATA = json.loads((HERE / "skill-marketplace-metadata.json").read_text(encoding="utf-8"))
 
 
 class PackageTest(unittest.TestCase):
@@ -136,6 +137,13 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("begin_data_source_update", entry)
                 self.assertIn("get_data_source_update_status", entry)
                 self.assert_no_placeholder_labels(entry)
+                frontmatter = entry.split("\n---\n", 1)[0]
+                for key in ("display_name", "display_name_en", "description_zh", "description_en", "version", "author"):
+                    self.assertIn(f"{key}: {json.dumps(MARKET_METADATA[key], ensure_ascii=False)}", frontmatter)
+                for key in ("examples_zh", "examples_en"):
+                    self.assertIn(f"{key}:\n", frontmatter)
+                    for example in MARKET_METADATA[key]:
+                        self.assertIn(f"  - {json.dumps(example, ensure_ascii=False)}", frontmatter)
                 self.assertIn("allowed_by_instance_type_policy", entry)
                 self.assertIn("allowed_by_onboarding_type_policy", entry)
                 self.assertIn("TLS with verified server identity", entry)

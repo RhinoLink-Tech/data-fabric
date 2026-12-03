@@ -8,21 +8,30 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 SKILL = ROOT / "skills" / "data-fabric-query"
-MARKET_FIELDS = """display_name: Data Fabric 数据源管理与查询
-display_name_en: Data Fabric Source Management and Query
-description_zh: 连接 Data Fabric 查询和管理数据源；服务启用安全向导时可引导新增。
-description_en: Query and manage sources; guide source creation when the server enables secure onboarding.
-examples_zh:
-  - 当前服务支持哪些数据库和文件格式？
-  - 服务启用安全向导时，帮我添加 PostgreSQL 数据源。
-  - 查看订单表结构并统计本月订单数量。
-examples_en:
-  - Which databases and file formats does this server support?
-  - Guide me to add PostgreSQL when secure onboarding is enabled.
-  - Inspect the orders table and count orders this month.
-version: 1.2.0
-author: RhinoLink Tech
-"""
+MARKET_METADATA = HERE / "skill-marketplace-metadata.json"
+
+
+def marketplace_fields():
+    metadata = json.loads(MARKET_METADATA.read_text(encoding="utf-8"))
+    required = (
+        "display_name", "display_name_en", "description_zh", "description_en",
+        "examples_zh", "examples_en", "version", "author",
+    )
+    missing = [key for key in required if not metadata.get(key)]
+    if missing:
+        raise ValueError("Missing marketplace metadata: " + ", ".join(missing))
+    if not all(isinstance(metadata[key], list) and metadata[key] for key in ("examples_zh", "examples_en")):
+        raise ValueError("Marketplace examples must be non-empty lists")
+
+    lines = []
+    for key in ("display_name", "display_name_en", "description_zh", "description_en"):
+        lines.append(f"{key}: {json.dumps(metadata[key], ensure_ascii=False)}")
+    for key in ("examples_zh", "examples_en"):
+        lines.append(f"{key}:")
+        lines.extend(f"  - {json.dumps(example, ensure_ascii=False)}" for example in metadata[key])
+    for key in ("version", "author"):
+        lines.append(f"{key}: {json.dumps(metadata[key], ensure_ascii=False)}")
+    return "\n".join(lines) + "\n"
 
 
 def skill_files(url_mode="host"):
@@ -41,7 +50,7 @@ def skill_files(url_mode="host"):
                     raise ValueError("Expected skill YAML frontmatter")
                 front, body = text[4:].split("\n---\n", 1)
                 front = front.replace("name: data-fabric-query", "name: data-fabric-access", 1)
-                content = ("---\n" + front + "\n" + MARKET_FIELDS + "---\n" + body).encode("utf-8")
+                content = ("---\n" + front + "\n" + marketplace_fields() + "---\n" + body).encode("utf-8")
             files[rel] = content
     if "SKILL.md" not in files:
         raise ValueError("Missing SKILL.md")
