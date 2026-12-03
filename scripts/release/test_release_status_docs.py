@@ -14,6 +14,10 @@ CURRENT_STATUS_DOCS = (
     ROOT / "docs/releasing.md",
     ROOT / "docs/roadmap.md",
 )
+CHINESE_STATUS_DOCS = (
+    ROOT / "docs/mcp-deployment-zh.md",
+    ROOT / "docs/releases/v2.1.0-preview.1-candidate-zh.md",
+)
 
 
 class ReleaseStatusDocumentationTests(unittest.TestCase):
@@ -36,6 +40,22 @@ class ReleaseStatusDocumentationTests(unittest.TestCase):
         self.assertIn("#442 closed on 2026-12-02", roadmap)
         self.assertIn("#446 remains open", roadmap)
         self.assertIn("#458", roadmap)
+
+    def test_chinese_docs_separate_closed_release_from_adoption_evidence(self):
+        stale = (
+            "#442 仍开放",
+            "issue #442 仍开放",
+            "#442 仍在跟踪首个采用者证据",
+            "外部首次使用仍由 [#442]",
+        )
+        for document in CHINESE_STATUS_DOCS:
+            with self.subTest(document=document):
+                contents = document.read_text(encoding="utf-8")
+                self.assertIn("#442 已于 2026-12-02 关闭", contents)
+                self.assertIn("#446", contents)
+                self.assertIn("#458", contents)
+                for phrase in stale:
+                    self.assertNotIn(phrase, contents)
 
 
 if __name__ == "__main__":
