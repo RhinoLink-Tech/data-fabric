@@ -25,6 +25,14 @@ The signup-only client completes registration and ends at a static page; it does
 
 The switch and registration start routes explicitly expire stale Keycloak authentication-flow cookies at the realm path after logout. Their redirects use the configured public HTTPS origin, never the internal proxy port. The account console is Keycloak's authenticated self-service interface, not an admin console; a JSON request without a token must be denied. The proxy denies all unlisted paths.
 
+`/mcp` is deliberately different from the identity and account routes: it uses
+HTTP/1.1 upstream transport, disables request and response buffering, and sets
+a 15-minute read/send deadline for an idle Streamable HTTP event stream. Keep
+the equivalent setting at every outer ingress or tunnel. A shorter generic
+proxy timeout can turn an otherwise valid idle stream into an `unexpected EOF`
+or public `520`, adding avoidable delay before a client retries a normal tool
+call. Do not broaden the route allowlist to solve a timeout.
+
 To check the template contract and the disposable Keycloak, SMTP, PostgreSQL, MCP and restricted-proxy flows:
 
 ```sh
