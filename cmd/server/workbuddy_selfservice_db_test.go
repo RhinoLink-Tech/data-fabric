@@ -16,7 +16,7 @@ func TestSelfServiceProvisionTransactionAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Exec("CREATE TABLE data_sources (owner_id text, tenant_id text)").Error; err != nil {
+	if err = db.Exec("CREATE TABLE data_sources (owner_id text, tenant_id text, shared_read_only boolean not null default false)").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err = onboarding.MigrateGrants(db); err != nil {

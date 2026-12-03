@@ -408,7 +408,8 @@ func (m *MCPServer) handleListDataSources(ctx context.Context, request mcp.CallT
 		}
 		offset = int(value)
 	}
-	// Restrict every page to the caller's current source visibility.
+	// Restrict every page to the caller's current source visibility, including
+	// explicitly operator-published shared read-only catalogue entries.
 	caller := callerFromContext(ctx)
 	scope := repository.ScopeForCaller(caller)
 	identity, identified := ctx.Value(callerContextKey{}).(*security.Caller)
@@ -421,15 +422,18 @@ func (m *MCPServer) handleListDataSources(ctx context.Context, request mcp.CallT
 	var result []map[string]interface{}
 	for _, ds := range dataSources {
 		dsMap := map[string]interface{}{
-			"id":         ds.ID,
-			"name":       ds.Name,
-			"type":       ds.Type,
-			"status":     ds.Status, // Use Status instead of Description/Enabled
-			"host":       model.PublicDataSourceHost(ds.Config.Host),
-			"port":       ds.Config.Port,
-			"database":   ds.Config.Database,
-			"created_at": ds.CreatedAt,
-			"updated_at": ds.UpdatedAt,
+			"id":               ds.ID,
+			"name":             ds.Name,
+			"type":             ds.Type,
+			"status":           ds.Status, // Use Status instead of Description/Enabled
+			"shared_read_only": ds.SharedReadOnly,
+			"created_at":       ds.CreatedAt,
+			"updated_at":       ds.UpdatedAt,
+		}
+		if !ds.SharedReadOnly || caller == nil || caller.IsAdmin() {
+			dsMap["host"] = model.PublicDataSourceHost(ds.Config.Host)
+			dsMap["port"] = ds.Config.Port
+			dsMap["database"] = ds.Config.Database
 		}
 		// Ownership is informational: management scopes, grants and each
 		// operation's authorization are checked separately at execution time.
@@ -642,15 +646,18 @@ func (m *MCPServer) handleGetDataSourceInfo(ctx context.Context, request mcp.Cal
 	}
 
 	info := map[string]interface{}{
-		"id":         dataSource.ID,
-		"name":       dataSource.Name,
-		"type":       dataSource.Type,
-		"status":     dataSource.Status, // Use Status instead of Description/Enabled
-		"host":       model.PublicDataSourceHost(dataSource.Config.Host),
-		"port":       dataSource.Config.Port,
-		"database":   dataSource.Config.Database,
-		"created_at": dataSource.CreatedAt,
-		"updated_at": dataSource.UpdatedAt,
+		"id":               dataSource.ID,
+		"name":             dataSource.Name,
+		"type":             dataSource.Type,
+		"status":           dataSource.Status, // Use Status instead of Description/Enabled
+		"shared_read_only": dataSource.SharedReadOnly,
+		"created_at":       dataSource.CreatedAt,
+		"updated_at":       dataSource.UpdatedAt,
+	}
+	if !dataSource.SharedReadOnly || caller == nil || caller.IsAdmin() {
+		info["host"] = model.PublicDataSourceHost(dataSource.Config.Host)
+		info["port"] = dataSource.Config.Port
+		info["database"] = dataSource.Config.Database
 	}
 
 	jsonResp, err := json.Marshal(info)

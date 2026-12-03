@@ -38,15 +38,16 @@ type ErrorInfo struct {
 }
 
 type DataSourceResponse struct {
-	ID        string                   `json:"id"`
-	Name      string                   `json:"name"`
-	Type      model.DatabaseType       `json:"type"`
-	Config    DataSourceConfigResponse `json:"config"`
-	Status    model.DataSourceStatus   `json:"status"`
-	OwnerID   string                   `json:"ownerId"`
-	TenantID  string                   `json:"tenantId"`
-	CreatedAt time.Time                `json:"created_at"`
-	UpdatedAt time.Time                `json:"updated_at"`
+	ID             string                    `json:"id"`
+	Name           string                    `json:"name"`
+	Type           model.DatabaseType        `json:"type"`
+	Config         *DataSourceConfigResponse `json:"config,omitempty"`
+	Status         model.DataSourceStatus    `json:"status"`
+	OwnerID        string                    `json:"ownerId,omitempty"`
+	TenantID       string                    `json:"tenantId,omitempty"`
+	SharedReadOnly bool                      `json:"sharedReadOnly"`
+	CreatedAt      time.Time                 `json:"created_at"`
+	UpdatedAt      time.Time                 `json:"updated_at"`
 }
 
 type DataSourceConfigResponse struct {
@@ -73,46 +74,59 @@ type DataSourceListResponse struct {
 	Offset      int                   `json:"offset"`
 }
 
-func toDataSourceResponse(dataSource *model.DataSource) *DataSourceResponse {
+// mayInspectConnectionDetails keeps shared catalogue entries discoverable
+// without disclosing their operator's network topology or account metadata to
+// ordinary users. Admins (and auth-disabled trusted local mode) retain the
+// management view.
+func mayInspectConnectionDetails(dataSource *model.DataSource, caller *security.Caller) bool {
+	return dataSource == nil || !dataSource.SharedReadOnly || caller == nil || caller.IsAdmin()
+}
+
+func toDataSourceResponse(dataSource *model.DataSource, caller *security.Caller) *DataSourceResponse {
 	if dataSource == nil {
 		return nil
 	}
-	config := dataSource.Config
-	return &DataSourceResponse{
-		ID:        dataSource.ID,
-		Name:      dataSource.Name,
-		Type:      dataSource.Type,
-		Status:    dataSource.Status,
-		OwnerID:   dataSource.OwnerID,
-		TenantID:  dataSource.TenantID,
-		CreatedAt: dataSource.CreatedAt,
-		UpdatedAt: dataSource.UpdatedAt,
-		Config: DataSourceConfigResponse{
-			Host:            model.PublicDataSourceHost(config.Host),
-			Port:            config.Port,
-			Database:        config.Database,
-			Schema:          config.Schema,
-			Username:        config.Username,
-			SSL:             config.SSL,
-			SSLMode:         config.SSLMode,
-			SSLRootCert:     config.SSLRootCert,
-			Timeout:         config.Timeout,
-			MaxPoolSize:     config.MaxPoolSize,
-			IdleTimeout:     config.IdleTimeout,
-			MaxLifetime:     config.MaxLifetime,
-			Timezone:        config.Timezone,
-			AdditionalProps: redactDataSourceProperties(config.AdditionalProps),
-		},
+	response := &DataSourceResponse{
+		ID:             dataSource.ID,
+		Name:           dataSource.Name,
+		Type:           dataSource.Type,
+		Status:         dataSource.Status,
+		SharedReadOnly: dataSource.SharedReadOnly,
+		CreatedAt:      dataSource.CreatedAt,
+		UpdatedAt:      dataSource.UpdatedAt,
 	}
+	if !mayInspectConnectionDetails(dataSource, caller) {
+		return response
+	}
+	config := dataSource.Config
+	response.OwnerID = dataSource.OwnerID
+	response.TenantID = dataSource.TenantID
+	response.Config = &DataSourceConfigResponse{
+		Host:            model.PublicDataSourceHost(config.Host),
+		Port:            config.Port,
+		Database:        config.Database,
+		Schema:          config.Schema,
+		Username:        config.Username,
+		SSL:             config.SSL,
+		SSLMode:         config.SSLMode,
+		SSLRootCert:     config.SSLRootCert,
+		Timeout:         config.Timeout,
+		MaxPoolSize:     config.MaxPoolSize,
+		IdleTimeout:     config.IdleTimeout,
+		MaxLifetime:     config.MaxLifetime,
+		Timezone:        config.Timezone,
+		AdditionalProps: redactDataSourceProperties(config.AdditionalProps),
+	}
+	return response
 }
 
-func toDataSourceListResponse(result *service.ListDataSourcesResponse) DataSourceListResponse {
+func toDataSourceListResponse(result *service.ListDataSourcesResponse, caller *security.Caller) DataSourceListResponse {
 	if result == nil {
 		return DataSourceListResponse{}
 	}
 	dataSources := make([]*DataSourceResponse, 0, len(result.DataSources))
 	for _, dataSource := range result.DataSources {
-		dataSources = append(dataSources, toDataSourceResponse(dataSource))
+		dataSources = append(dataSources, toDataSourceResponse(dataSource, caller))
 	}
 	return DataSourceListResponse{
 		DataSources: dataSources,
@@ -315,7 +329,8 @@ func (dc *DataSourceController) CreateDataSource(c *gin.Context) {
 		return
 	}
 
-	dataSource, err := dc.service.CreateDataSource(c.Request.Context(), security.CallerFromGin(c), &req)
+	caller := security.CallerFromGin(c)
+	dataSource, err := dc.service.CreateDataSource(c.Request.Context(), caller, &req)
 	if err != nil {
 		if errors.Is(err, service.ErrUnsupportedDataSourceType) {
 			dc.sendError(c, http.StatusBadRequest, "INVALID_TYPE", "Unsupported data source type")
@@ -330,6 +345,10 @@ func (dc *DataSourceController) CreateDataSource(c *gin.Context) {
 			dc.sendError(c, utils.GetErrorStatus(appErr), appErr.Code, appErr.Message)
 			return
 		}
+		if errors.Is(err, service.ErrSharedReadOnlyAdminRequired) {
+			dc.sendError(c, http.StatusForbidden, "SHARED_READ_ONLY_ADMIN_REQUIRED", "Only an administrator can publish a shared read-only data source")
+			return
+		}
 		appErr := utils.NewDatabaseError(err, "Failed to create data source")
 		dc.sendError(c, utils.GetErrorStatus(appErr), appErr.Code, appErr.Message)
 		return
@@ -337,7 +356,7 @@ func (dc *DataSourceController) CreateDataSource(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, Response{
 		Success:       true,
-		Data:          toDataSourceResponse(dataSource),
+		Data:          toDataSourceResponse(dataSource, caller),
 		CorrelationID: dc.getCorrelationID(c),
 	})
 }
@@ -360,15 +379,16 @@ func (dc *DataSourceController) GetDataSource(c *gin.Context) {
 		return
 	}
 
-	dataSource, err := dc.service.GetDataSource(c.Request.Context(), security.CallerFromGin(c), id)
+	caller := security.CallerFromGin(c)
+	dataSource, err := dc.service.GetDataSource(c.Request.Context(), caller, id)
 	if err != nil {
-		dc.mapDataSourceError(c, security.CallerFromGin(c), err, "GET_FAILED", "Failed to get data source")
+		dc.mapDataSourceError(c, caller, err, "GET_FAILED", "Failed to get data source")
 		return
 	}
 
 	c.JSON(http.StatusOK, Response{
 		Success:       true,
-		Data:          toDataSourceResponse(dataSource),
+		Data:          toDataSourceResponse(dataSource, caller),
 		CorrelationID: dc.getCorrelationID(c),
 	})
 }
@@ -408,7 +428,8 @@ func (dc *DataSourceController) ListDataSources(c *gin.Context) {
 		return
 	}
 
-	response, err := dc.service.ListDataSources(c.Request.Context(), security.CallerFromGin(c), req)
+	caller := security.CallerFromGin(c)
+	response, err := dc.service.ListDataSources(c.Request.Context(), caller, req)
 	if err != nil {
 		dc.sendError(c, http.StatusInternalServerError, "LIST_FAILED", "Failed to list data sources")
 		return
@@ -416,7 +437,7 @@ func (dc *DataSourceController) ListDataSources(c *gin.Context) {
 
 	c.JSON(http.StatusOK, Response{
 		Success:       true,
-		Data:          toDataSourceListResponse(response),
+		Data:          toDataSourceListResponse(response, caller),
 		CorrelationID: dc.getCorrelationID(c),
 	})
 }
@@ -452,7 +473,8 @@ func (dc *DataSourceController) UpdateDataSource(c *gin.Context) {
 		return
 	}
 
-	dataSource, err := dc.service.UpdateDataSource(c.Request.Context(), security.CallerFromGin(c), id, &req)
+	caller := security.CallerFromGin(c)
+	dataSource, err := dc.service.UpdateDataSource(c.Request.Context(), caller, id, &req)
 	if err != nil {
 		if errors.Is(err, service.ErrUnsupportedDataSourceType) {
 			dc.sendError(c, http.StatusBadRequest, "INVALID_TYPE", "Unsupported data source type")
@@ -462,13 +484,17 @@ func (dc *DataSourceController) UpdateDataSource(c *gin.Context) {
 			dc.sendError(c, http.StatusBadRequest, "INVALID_CONFIG", "Invalid data source configuration")
 			return
 		}
-		dc.mapDataSourceError(c, security.CallerFromGin(c), err, "UPDATE_FAILED", "Failed to update data source")
+		if errors.Is(err, service.ErrSharedReadOnlyAdminRequired) {
+			dc.sendError(c, http.StatusForbidden, "SHARED_READ_ONLY_ADMIN_REQUIRED", "Only an administrator can publish a shared read-only data source")
+			return
+		}
+		dc.mapDataSourceError(c, caller, err, "UPDATE_FAILED", "Failed to update data source")
 		return
 	}
 
 	c.JSON(http.StatusOK, Response{
 		Success:       true,
-		Data:          toDataSourceResponse(dataSource),
+		Data:          toDataSourceResponse(dataSource, caller),
 		CorrelationID: dc.getCorrelationID(c),
 	})
 }

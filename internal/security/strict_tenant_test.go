@@ -25,4 +25,9 @@ func TestStrictTenantIsolation(t *testing.T) {
 			}
 		})
 	}
+	shared := &model.DataSource{OwnerID: "operator", TenantID: "catalogue", SharedReadOnly: true}
+	strictForeign := &Caller{UserID: "eve", TenantID: "Other", StrictTenantIsolation: true}
+	if strictForeign.CanRead(shared) {
+		t.Fatal("strict tenant isolation must not disclose a cross-tenant shared catalogue entry")
+	}
 }

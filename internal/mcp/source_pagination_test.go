@@ -20,7 +20,7 @@ func TestListDataSourcesPagedAndScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null, tenant_id text not null, created_at datetime, updated_at datetime)").Error; err != nil {
+	if err = db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null, tenant_id text not null, shared_read_only boolean not null default false, created_at datetime, updated_at datetime)").Error; err != nil {
 		t.Fatal(err)
 	}
 	vault, err := security.NewCredentialVaultWithKeyring("test-key", map[string][]byte{"test-key": []byte(strings.Repeat("a", 32))})

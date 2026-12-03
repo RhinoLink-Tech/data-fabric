@@ -245,9 +245,31 @@ curl -s http://127.0.0.1:8080/api/v1/datasources \
 Data sources are scoped by owner, tenant, and role: whoever registers a source
 owns it, and this source is owned by `$DF_USER_ID` — the same principal the MCP
 client presents in the next step. To serve several clients, either share one
-identity, give the tokens a common `tenantId`, or register with an admin
-identity (admins read every source); a token with a different user and no
-shared tenant sees none of them.
+identity or give the tokens a common `tenantId`; a token with a different user
+and no shared tenant sees none of those private sources.
+
+### Shared read-only catalogue (optional)
+
+For an intentionally reusable dataset, an authenticated administrator may set
+`"sharedReadOnly": true` when creating or updating a source. This makes the
+source discoverable and queryable by every authenticated account while keeping
+source management (update, activation, deletion, revocation) administrator
+only. It does **not** make ordinary private sources visible across tenants.
+
+Before publishing, use a dedicated database account restricted to `SELECT` on
+the intended schema or views. Data Fabric validates its own read-only query
+rules but cannot prove the underlying database grants; verify those grants in
+the source database. Treat a shared source as a deliberate product decision:
+record its provenance and approval, expose only approved synthetic or business
+views, and never put production credentials in an MCP connector or Skill
+package. Gateway storage keeps credentials in its vault.
+
+Non-admin MCP callers can see a shared source's ID, name, type, status and
+`shared_read_only` marker, but not its host, port, database or owner/tenant
+metadata. Private and shared sources may have the same display name; use the
+returned `datasource_id` to select one. Setting `sharedReadOnly` back to false
+revokes cross-account discovery and subsequent query authorization checks,
+including pagination continuation checks after the next authorization check.
 
 Note the response `id` — that is the `datasource_id` tools take. Credentials
 are encrypted at rest with the credential-vault key from step 1 and are never

@@ -88,7 +88,7 @@ func TestBoundCreationAndRecovery(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = db.Exec(`CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', created_at datetime, updated_at datetime, UNIQUE (tenant_id, name))`).Error; e != nil {
+	if e = db.Exec(`CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', shared_read_only boolean not null default false, created_at datetime, updated_at datetime, UNIQUE (tenant_id, name))`).Error; e != nil {
 		t.Fatal(e)
 	}
 	if e = onboarding.Migrate(db); e != nil {
@@ -191,7 +191,7 @@ func TestCreateRepinsAndRejectsUnknownFields(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = db.Exec(`CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', created_at datetime, updated_at datetime, UNIQUE (tenant_id, name))`).Error; e != nil {
+	if e = db.Exec(`CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', shared_read_only boolean not null default false, created_at datetime, updated_at datetime, UNIQUE (tenant_id, name))`).Error; e != nil {
 		t.Fatal(e)
 	}
 	if e = onboarding.Migrate(db); e != nil {
@@ -311,7 +311,7 @@ func TestMariaDBWizardTypeGateAndCreation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Exec(`CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', created_at datetime, updated_at datetime, UNIQUE (tenant_id, name))`).Error; err != nil {
+	if err = db.Exec(`CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', shared_read_only boolean not null default false, created_at datetime, updated_at datetime, UNIQUE (tenant_id, name))`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err = onboarding.Migrate(db); err != nil {

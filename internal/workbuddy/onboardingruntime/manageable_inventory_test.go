@@ -19,7 +19,7 @@ func TestManageableInventoryUsesCurrentGrantTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text, tenant_id text, created_at datetime, updated_at datetime)").Error; err != nil {
+	if err := db.Exec("CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text, tenant_id text, shared_read_only boolean not null default false, created_at datetime, updated_at datetime)").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := onboarding.MigrateGrants(db); err != nil {

@@ -25,7 +25,7 @@ func TestRESTUpdateMySQLConcurrentContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Exec("CREATE TABLE data_sources (id varchar(36) primary key, name varchar(255), type varchar(80), config json not null, status varchar(20), owner_id varchar(255) not null default '', tenant_id varchar(255) not null default '', created_at datetime(6), updated_at datetime(6), UNIQUE KEY uniq_tenant_name (tenant_id, name))").Error; err != nil {
+	if err = db.Exec("CREATE TABLE data_sources (id varchar(36) primary key, name varchar(255), type varchar(80), config json not null, status varchar(20), owner_id varchar(255) not null default '', tenant_id varchar(255) not null default '', shared_read_only tinyint(1) not null default 0, created_at datetime(6), updated_at datetime(6), UNIQUE KEY uniq_tenant_name (tenant_id, name))").Error; err != nil {
 		t.Fatalf("isolated test table required: %v", err)
 	}
 	t.Cleanup(func() { db.Exec("DROP TABLE data_sources") })
@@ -129,7 +129,7 @@ func TestRESTConfigLocksMySQLTokenRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Exec("CREATE TABLE data_sources (id varchar(36) primary key, name varchar(255), type varchar(80), config json not null, status varchar(20), owner_id varchar(255) not null default '', tenant_id varchar(255) not null default '', created_at datetime(6), updated_at datetime(6), UNIQUE KEY uniq_tenant_name (tenant_id, name))").Error; err != nil {
+	if err = db.Exec("CREATE TABLE data_sources (id varchar(36) primary key, name varchar(255), type varchar(80), config json not null, status varchar(20), owner_id varchar(255) not null default '', tenant_id varchar(255) not null default '', shared_read_only tinyint(1) not null default 0, created_at datetime(6), updated_at datetime(6), UNIQUE KEY uniq_tenant_name (tenant_id, name))").Error; err != nil {
 		t.Fatalf("isolated test table required: %v", err)
 	}
 	t.Cleanup(func() { db.Exec("DROP TABLE data_sources") })

@@ -45,15 +45,17 @@ type dataSourceService struct {
 // validates it in the service, and the generic DataSourceConfig tags would reject
 // connector-valid configs such as an omitted port.
 type CreateDataSourceRequest struct {
-	Name   string                 `json:"name" validate:"required,min=1,max=255"`
-	Type   model.DatabaseType     `json:"type" validate:"required"`
-	Config model.DataSourceConfig `json:"config" validate:"-"`
+	Name           string                 `json:"name" validate:"required,min=1,max=255"`
+	Type           model.DatabaseType     `json:"type" validate:"required"`
+	Config         model.DataSourceConfig `json:"config" validate:"-"`
+	SharedReadOnly bool                   `json:"sharedReadOnly,omitempty"`
 }
 
 type UpdateDataSourceRequest struct {
-	Name   *string                 `json:"name,omitempty" validate:"omitempty,min=1,max=255"`
-	Config *model.DataSourceConfig `json:"config,omitempty" validate:"-"` // validated by the driver in the service
-	Status *model.DataSourceStatus `json:"status,omitempty"`
+	Name           *string                 `json:"name,omitempty" validate:"omitempty,min=1,max=255"`
+	Config         *model.DataSourceConfig `json:"config,omitempty" validate:"-"` // validated by the driver in the service
+	Status         *model.DataSourceStatus `json:"status,omitempty"`
+	SharedReadOnly *bool                   `json:"sharedReadOnly,omitempty"`
 }
 
 type ListDataSourcesRequest struct {
@@ -113,6 +115,9 @@ func (s *dataSourceService) CreateDataSource(ctx context.Context, caller *securi
 	if req == nil {
 		return nil, fmt.Errorf("%w: request is required", ErrInvalidDataSourceConfig)
 	}
+	if req.SharedReadOnly && caller != nil && !caller.IsAdmin() {
+		return nil, ErrSharedReadOnlyAdminRequired
+	}
 	config := req.Config
 	if err := s.validateDataSourceConfig(&config, req.Type); err != nil {
 		return nil, err
@@ -132,10 +137,11 @@ func (s *dataSourceService) CreateDataSource(ctx context.Context, caller *securi
 	// Create new data source with ownership stamped from the caller. Rows
 	// created while authorization is disabled stay legacy (empty fields).
 	dataSource := &model.DataSource{
-		Name:   req.Name,
-		Type:   req.Type,
-		Config: config,
-		Status: model.DataSourceStatusActive,
+		Name:           req.Name,
+		Type:           req.Type,
+		Config:         config,
+		Status:         model.DataSourceStatusActive,
+		SharedReadOnly: req.SharedReadOnly,
 	}
 	security.StampCaller(dataSource, caller)
 
@@ -268,7 +274,10 @@ func (s *dataSourceService) UpdateDataSource(ctx context.Context, caller *securi
 	if !ok {
 		return nil, fmt.Errorf("source update requires transactional repository")
 	}
-	fields := make([]string, 0, 3)
+	fields := make([]string, 0, 4)
+	if req.SharedReadOnly != nil && caller != nil && !caller.IsAdmin() {
+		return nil, ErrSharedReadOnlyAdminRequired
+	}
 	if req.Name != nil {
 		fields = append(fields, "name")
 	}
@@ -277,6 +286,9 @@ func (s *dataSourceService) UpdateDataSource(ctx context.Context, caller *securi
 	}
 	if req.Status != nil {
 		fields = append(fields, "status")
+	}
+	if req.SharedReadOnly != nil {
+		fields = append(fields, "shared_read_only")
 	}
 	dataSource, err := updater.UpdateSourceLocked(ctx, id, fields, func(dataSource *model.DataSource) error {
 		// Authorization and secret merging use the same locked snapshot that is written.
@@ -296,6 +308,9 @@ func (s *dataSourceService) UpdateDataSource(ctx context.Context, caller *securi
 		}
 		if req.Status != nil {
 			dataSource.Status = *req.Status
+		}
+		if req.SharedReadOnly != nil {
+			dataSource.SharedReadOnly = *req.SharedReadOnly
 		}
 		return s.validateDataSourceConfig(&dataSource.Config, dataSource.Type)
 	})

@@ -53,6 +53,15 @@ func TestFetchQueryRejectsCallerWithoutAccess(t *testing.T) {
 	if _, err := qs.FetchQuery(context.Background(), tenantMember, fetchRequest("ds-1", "DELETE FROM orders")); !errors.Is(err, ErrDataSourceInactive) {
 		t.Fatalf("FetchQuery() tenant member error = %v, want ErrDataSourceInactive (gate passed)", err)
 	}
+
+	shared := ownedActiveSource()
+	shared.SharedReadOnly = true
+	shared.OwnerID, shared.TenantID = "operator", "platform"
+	shared.Status = model.DataSourceStatusInactive
+	sharedQueryService := NewQueryService(federationSourceRepository{source: shared}, database.NewConnectionPool(database.NewDriverRegistry(), nil, nil, false), false, newTestSQLTranslationManager())
+	if _, err := sharedQueryService.FetchQuery(context.Background(), foreign, fetchRequest("ds-1", "DELETE FROM orders")); !errors.Is(err, ErrDataSourceInactive) {
+		t.Fatalf("FetchQuery() shared catalogue error = %v, want ErrDataSourceInactive after the cross-tenant read gate", err)
+	}
 }
 
 func TestExecuteStreamQueryRejectsCallerWithoutAccess(t *testing.T) {
@@ -197,6 +206,32 @@ func TestFetchNextBatchRechecksCurrentTenantAccess(t *testing.T) {
 	_, err := qs.FetchNextBatch(context.Background(), caller, "q-tenant", "slug", "token", 10)
 	if !errors.Is(err, security.ErrDataSourceAccessDenied) {
 		t.Fatalf("FetchNextBatch() error = %v, want ErrDataSourceAccessDenied", err)
+	}
+}
+
+// Removing a source from the shared catalogue is a revocation operation. It
+// must stop the original foreign caller's continuation before the next page
+// can use the database connection.
+func TestFetchNextBatchRechecksSharedCatalogueRevocation(t *testing.T) {
+	source := &model.DataSource{
+		ID: "ds-1", Type: model.DatabaseTypeMySQL, Status: model.DataSourceStatusActive,
+		OwnerID: "operator", TenantID: "platform", SharedReadOnly: true,
+	}
+	qs := NewQueryService(federationSourceRepository{source: source}, database.NewConnectionPool(database.NewDriverRegistry(), nil, nil, false), false, newTestSQLTranslationManager()).(*queryService)
+	caller := &security.Caller{UserID: "eve", TenantID: "contoso"}
+	qs.sessionManager.Store(&QuerySession{
+		QueryID: "q-shared", Slug: "slug", Token: "token", creator: querySessionPrincipal{userID: "eve", tenantID: "contoso"},
+		DataSourceID: "ds-1", SQL: "SELECT * FROM orders", Type: 2,
+		TotalRows: 10, ExpiresAt: time.Now().Add(time.Minute),
+	})
+
+	source.SharedReadOnly = false
+	_, err := qs.FetchNextBatch(context.Background(), caller, "q-shared", "slug", "token", 10)
+	if !errors.Is(err, security.ErrDataSourceAccessDenied) {
+		t.Fatalf("FetchNextBatch() error = %v, want ErrDataSourceAccessDenied after revocation", err)
+	}
+	if _, err := qs.sessionManager.Get("q-shared"); err == nil {
+		t.Fatal("revoked shared catalogue session was not removed")
 	}
 }
 
