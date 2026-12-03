@@ -1,0 +1,18 @@
+{
+  "display_name": "数据连接与多源分析 · SQL 方言转换",
+  "display_name_en": "Data Connections, Multi-Source Analysis & SQL Dialect Translation",
+  "description_zh": "通过统一 SQL 工作流连接数据库、数据仓库、对象存储和文件；在授权范围内发现结构、管理数据源和执行只读查询，支持 SQL 方言转换及已配置多源环境中的协同分析。",
+  "description_en": "Connect databases, warehouses, object storage, and files through one SQL workflow; discover schemas, manage sources, run policy-constrained read-only queries, translate SQL dialects, and analyze configured sources together.",
+  "examples_zh": [
+    "列出当前服务支持的数据源类型、文件格式和 SQL 方言。",
+    "通过安全向导连接并测试一个已授权的数据源。",
+    "将 PostgreSQL SQL 转换为 MySQL 方言，或在已授权数据源中执行只读订单分析。"
+  ],
+  "examples_en": [
+    "List the supported source types, file formats, and SQL dialects for this service.",
+    "Use the secure onboarding flow to connect and test an authorized data source.",
+    "Translate PostgreSQL SQL to MySQL, or run read-only order analysis against authorized sources."
+  ],
+  "version": "1.2.4",
+  "author": "RhinoLink Tech"
+}
