@@ -36,7 +36,7 @@ def marketplace_fields():
     return "\n".join(lines) + "\n"
 
 
-def skill_files(url_mode="host"):
+def skill_files(url_mode="host", skill_name="data-fabric-access"):
     files = {}
     for path in sorted(SKILL.rglob("*")):
         if path.is_file():
@@ -51,7 +51,9 @@ def skill_files(url_mode="host"):
                 if not text.startswith("---\n") or "\n---\n" not in text[4:]:
                     raise ValueError("Expected skill YAML frontmatter")
                 front, body = text[4:].split("\n---\n", 1)
-                front = front.replace("name: data-fabric-query", "name: data-fabric-access", 1)
+                if "name: data-fabric-query" not in front:
+                    raise ValueError("Expected canonical Skill name")
+                front = front.replace("name: data-fabric-query", f"name: {skill_name}", 1)
                 content = ("---\n" + front + "\n" + marketplace_fields() + "---\n" + body).encode("utf-8")
             files[rel] = content
     if "SKILL.md" not in files:
@@ -77,7 +79,11 @@ def main():
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
-    skill = skill_files(args.url_mode)
+    connector_skill = skill_files(args.url_mode, "data-fabric-access")
+    # The public standalone listing was originally created with this immutable
+    # WorkBuddy asset name. Keep it stable for marketplace updates; the connector's
+    # embedded Skill remains independently named data-fabric-access.
+    standalone_skill = skill_files(args.url_mode, "data-fabric-connections")
     connector = {name: (HERE / name).read_bytes() for name in
                  ("connector-meta.json", "mcp.json", "token-schema.json")}
     if args.connector_source != "data-fabric-selfhost":
@@ -98,12 +104,12 @@ def main():
         connector["token-schema.json"] = json.dumps(form, ensure_ascii=False, indent=2).encode("utf-8")
     icon = (ROOT / "assets" / "data-fabric-icon.png").read_bytes()
     connector["icon.png"] = icon
-    connector.update({"skills/data-fabric-access/" + name: value for name, value in skill.items()})
+    connector.update({"skills/data-fabric-access/" + name: value for name, value in connector_skill.items()})
     write_zip(output / "data-fabric-workbuddy-connector.zip", connector)
     # WorkBuddy's standalone-Skill uploader requires SKILL.md at the archive root.
     # Connector archives use a nested skills/ path, but that layout is rejected for
     # direct Skill publishing.
-    standalone = dict(skill)
+    standalone = dict(standalone_skill)
     # Keep an icon asset in standalone archives for clients that recognize it. WorkBuddy's
     # local standalone importer may use its default avatar instead; marketplace avatar
     # configuration remains a separate platform-side publishing setting.

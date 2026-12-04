@@ -29,7 +29,7 @@ class PackageTest(unittest.TestCase):
         self.assert_no_placeholder_labels("probing and demonstration are ordinary words")
 
     def test_marketplace_skill_version_is_current_release(self):
-        self.assertEqual(MARKET_METADATA["version"], "1.2.8")
+        self.assertEqual(MARKET_METADATA["version"], "1.2.9")
         self.assertLessEqual(len(MARKET_METADATA["display_name_en"]), 60)
 
     def test_marketplace_rejects_an_overlong_english_display_name(self):
@@ -132,17 +132,21 @@ class PackageTest(unittest.TestCase):
                     rel = path.relative_to(ROOT / "skills/data-fabric-query").as_posix()
                     a = connector.read("skills/data-fabric-access/" + rel)
                     b = standalone.read(rel)
-                    self.assertEqual(a, b)
                     if rel.endswith(".md"):
                         self.assert_no_placeholder_labels(a.decode())
                     if rel != "SKILL.md":
+                        self.assertEqual(a, b)
                         self.assertEqual(a, path.read_bytes())
                     else:
                         original_body = path.read_text().split("\n---\n", 1)[1]
                         self.assertEqual(a.decode().split("\n---\n", 1)[1], original_body)
+                        self.assertEqual(b.decode().split("\n---\n", 1)[1], original_body)
+                        self.assertIn("name: data-fabric-access", a.decode().split("\n---\n", 1)[0])
+                        self.assertIn("name: data-fabric-connections", b.decode().split("\n---\n", 1)[0])
                         for key in ("display_name:", "display_name_en:", "description_zh:",
                                     "description_en:", "version:", "author:"):
                             self.assertIn(key, a.decode().split("\n---\n", 1)[0])
+                            self.assertIn(key, b.decode().split("\n---\n", 1)[0])
                 guide_path = "references/workbuddy-setup-zh.md"
                 entry = standalone.read("SKILL.md").decode()
                 self.assertIn(guide_path, entry)
@@ -173,7 +177,7 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("自己部署", meta["description_zh"])
                 self.assertEqual(meta["version"], "1.2.1")
                 self.assertEqual(meta["source"], "data-fabric-selfhost")
-                self.assertIn("name: data-fabric-access", entry.split("\n---\n", 1)[0])
+                self.assertIn("name: data-fabric-connections", entry.split("\n---\n", 1)[0])
                 self.assertIn("manage an existing source", entry.lower())
                 self.assertNotIn("data-fabric-access/SKILL.md", standalone.namelist())
                 connector_icon = connector.read("icon.png")
