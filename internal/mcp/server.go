@@ -254,6 +254,7 @@ func (m *MCPServer) SetTablePolicyManager(manager *security.TablePolicyManager) 
 }
 
 func (m *MCPServer) addTool(name string, tool mcp.Tool, handler server.ToolHandlerFunc) {
+	annotateToolSafety(name, &tool)
 	m.server.AddTool(tool, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if m.tableAuthorizer != nil {
 			ctx = m.tableAuthorizer.PinRequest(ctx)
