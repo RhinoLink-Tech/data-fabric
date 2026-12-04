@@ -76,7 +76,10 @@ Server(("0.0.0.0",1025),Handler).serve_forever()
    if ready.returncode==0:break
    time.sleep(1)
   else:raise RuntimeError('test PostgreSQL startup timeout')
-  sql="CREATE ROLE demo_reader LOGIN PASSWORD 'synthetic-password'; CREATE TABLE public.orders(id integer PRIMARY KEY,status text NOT NULL); INSERT INTO public.orders VALUES(1,'paid'),(2,'pending'); GRANT CONNECT ON DATABASE synthetic_orders TO demo_reader; GRANT USAGE ON SCHEMA public TO demo_reader; GRANT SELECT ON public.orders TO demo_reader;"
+  # Keep this fixture intentionally small but large enough to prove that a
+  # first-use client follows the MCP continuation instead of mistaking its
+  # initial page for a complete result.
+  sql="CREATE ROLE demo_reader LOGIN PASSWORD 'synthetic-password'; CREATE TABLE public.orders(id integer PRIMARY KEY,status text NOT NULL); INSERT INTO public.orders VALUES(1,'paid'),(2,'pending'),(3,'fulfilled'); GRANT CONNECT ON DATABASE synthetic_orders TO demo_reader; GRANT USAGE ON SCHEMA public TO demo_reader; GRANT SELECT ON public.orders TO demo_reader;"
   ready=run(['docker','exec','-i',pg,'psql','-v','ON_ERROR_STOP=1','-U','source_admin','-d','synthetic_orders'],input=sql)
   if ready.returncode:raise RuntimeError('test PostgreSQL seed')
   mapped=run(['docker','port',pg,'5432/tcp'])
