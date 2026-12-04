@@ -150,13 +150,43 @@ func TestSelfServiceRealKeycloakMCPInitialize(t *testing.T) {
 	if _, err = mc.Initialize(ctx, protocol.InitializeRequest{Params: protocol.InitializeParams{ProtocolVersion: protocol.LATEST_PROTOCOL_VERSION, ClientInfo: protocol.Implementation{Name: "selfservice-test", Version: "1"}}}); err != nil {
 		t.Fatal(err)
 	}
-	query, err := mc.CallTool(ctx, protocol.CallToolRequest{Params: protocol.CallToolParams{Name: "execute_sql_query", Arguments: map[string]any{"datasource_id": source.ID, "sql": "SELECT COUNT(*) AS order_count FROM public.orders", "execution_mode": "pagination"}}})
+	query, err := mc.CallTool(ctx, protocol.CallToolRequest{Params: protocol.CallToolParams{Name: "execute_sql_query", Arguments: map[string]any{"datasource_id": source.ID, "sql": "SELECT id, status FROM public.orders ORDER BY id", "batch_size": 2, "execution_mode": "pagination"}}})
 	if err != nil || query.IsError {
 		t.Fatalf("sample query failed: %v", err)
 	}
-	result, err := json.Marshal(query)
-	if err != nil || !bytes.Contains(result, []byte("2")) {
-		t.Fatal("sample order count missing")
+	if len(query.Content) != 1 {
+		t.Fatal("sample query response missing")
+	}
+	text, ok := query.Content[0].(protocol.TextContent)
+	if !ok {
+		t.Fatal("sample query response is not text")
+	}
+	var first model.FetchQueryResponse
+	if err = json.Unmarshal([]byte(text.Text), &first); err != nil {
+		t.Fatal("sample first page is invalid")
+	}
+	if first.TotalCount != 3 || len(first.Entries) != 2 || first.NextURI == "" {
+		t.Fatalf("sample first page=%+v; want two of three rows with a continuation", first)
+	}
+	for index, want := range []any{float64(1), float64(2)} {
+		if len(*first.Entries[index]) != 2 || (*first.Entries[index])[0] != want {
+			t.Fatalf("unexpected first-page row %d: %v", index, *first.Entries[index])
+		}
+	}
+	next, err := mc.CallTool(ctx, protocol.CallToolRequest{Params: protocol.CallToolParams{Name: "fetch_next_batch", Arguments: map[string]any{"query_id": first.QueryID, "slug": first.Slug, "token": first.Token}}})
+	if err != nil || next.IsError || len(next.Content) != 1 {
+		t.Fatalf("sample continuation failed: %v", err)
+	}
+	nextText, ok := next.Content[0].(protocol.TextContent)
+	if !ok {
+		t.Fatal("sample continuation response is not text")
+	}
+	var last model.FetchQueryResponse
+	if err = json.Unmarshal([]byte(nextText.Text), &last); err != nil {
+		t.Fatal("sample continuation page is invalid")
+	}
+	if last.NextURI != "" || len(last.Entries) != 1 || len(*last.Entries[0]) != 2 || (*last.Entries[0])[0] != float64(3) {
+		t.Fatalf("sample final page=%+v; want the final third row", last)
 	}
 	management, err := mc.CallTool(ctx, protocol.CallToolRequest{Params: protocol.CallToolParams{Name: "rename_data_source", Arguments: map[string]any{"datasource_id": source.ID, "name": "Orders Renamed"}}})
 	if err != nil || management.IsError {
