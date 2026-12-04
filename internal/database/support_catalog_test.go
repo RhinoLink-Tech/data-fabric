@@ -66,6 +66,39 @@ func (r *versionProbeRows) Next(dest []driver.Value) error {
 	return nil
 }
 
+// BenchmarkNewDriverRegistry measures static registry construction separately
+// from catalog rendering. It must not be used as an indication of binary size
+// or of a database connection being opened.
+func BenchmarkNewDriverRegistry(b *testing.B) {
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		registry := NewDriverRegistry()
+		if registry == nil || len(registry.ListDrivers()) == 0 {
+			b.Fatal("registry must include the build-selected drivers")
+		}
+	}
+}
+
+// BenchmarkSupportCatalog measures the metadata-only catalog path. Driver
+// connection creation is intentionally outside this benchmark: it is owned by
+// ConnectionPool.GetConnection after a source has been selected.
+func BenchmarkSupportCatalog(b *testing.B) {
+	registry := NewDriverRegistry()
+	if len(registry.ListDrivers()) == 0 {
+		b.Fatal("registry must include the build-selected drivers")
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		catalog := SupportCatalog(registry)
+		if len(catalog) == 0 {
+			b.Fatal("catalog must include the registered drivers")
+		}
+	}
+}
+
 func TestSupportCatalogSeparatesRegistrationFromVerification(t *testing.T) {
 	registry := NewDriverRegistry()
 	catalog := SupportCatalog(registry)
