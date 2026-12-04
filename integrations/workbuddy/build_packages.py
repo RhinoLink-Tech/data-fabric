@@ -20,6 +20,8 @@ def marketplace_fields():
     missing = [key for key in required if not metadata.get(key)]
     if missing:
         raise ValueError("Missing marketplace metadata: " + ", ".join(missing))
+    if len(metadata["display_name_en"]) > 60:
+        raise ValueError("WorkBuddy English display name must be at most 60 characters")
     if not all(isinstance(metadata[key], list) and metadata[key] for key in ("examples_zh", "examples_en")):
         raise ValueError("Marketplace examples must be non-empty lists")
 

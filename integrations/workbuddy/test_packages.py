@@ -29,7 +29,21 @@ class PackageTest(unittest.TestCase):
         self.assert_no_placeholder_labels("probing and demonstration are ordinary words")
 
     def test_marketplace_skill_version_is_current_release(self):
-        self.assertEqual(MARKET_METADATA["version"], "1.2.7")
+        self.assertEqual(MARKET_METADATA["version"], "1.2.8")
+        self.assertLessEqual(len(MARKET_METADATA["display_name_en"]), 60)
+
+    def test_marketplace_rejects_an_overlong_english_display_name(self):
+        spec = importlib.util.spec_from_file_location("build_packages_name_limit", HERE / "build_packages.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        invalid = dict(MARKET_METADATA)
+        invalid["display_name_en"] = "x" * 61
+        with tempfile.TemporaryDirectory() as tmp:
+            metadata_path = Path(tmp) / "skill-marketplace-metadata.json"
+            metadata_path.write_text(json.dumps(invalid), encoding="utf-8")
+            with mock.patch.object(builder, "MARKET_METADATA", metadata_path), \
+                    self.assertRaisesRegex(ValueError, "at most 60 characters"):
+                builder.marketplace_fields()
 
     def test_build_is_reproducible(self):
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
