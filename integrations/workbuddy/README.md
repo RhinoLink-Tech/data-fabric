@@ -23,6 +23,34 @@ The connector uses Streamable HTTP and the WorkBuddy user-supplied credential fo
 
 The package uses `auth_mode: token`; this is a manually supplied OIDC access token, not an automated OAuth flow or a long-lived Data Fabric API key. WorkBuddy handles the credential according to its credential management behavior. A tenant's own policies govern where its service and identity provider run. Never include tokens, keys, or production data in a package or screenshot.
 
+### Recovery when an advertised tool is unavailable in a conversation
+
+This is a narrow, temporary client workaround, not a root-cause or
+long-term-compatibility claim. In an isolated synthetic run with WorkBuddy
+Desktop 5.11.3, one Data Fabric tool completed, then the same conversation
+reported a different advertised tool as unavailable. Gateway audit showed that
+WorkBuddy successfully refreshed `tools/list` but did not dispatch that tool
+call. In a new conversation, the same tool completed as the first Data Fabric
+call.
+
+When that happens:
+
+1. Do not present a remembered or model-generated source list, schema, SQL
+   translation, or query result as Data Fabric output.
+2. Do not paste an access token, database credential, or browser-flow link
+   into the conversation, and do not mutate a source to troubleshoot it.
+3. Start a new WorkBuddy task and make the original **read-only** operation
+   the first Data Fabric request.
+4. If the fresh task also cannot dispatch it, use the normal connection
+   recovery path: check token expiry, connector authorization, HTTPS trust,
+   network reachability, and the deployed tool list; record client, gateway,
+   and connector versions for the operator.
+
+This does not refresh a token, replace OAuth, or establish successful
+multi-tool conversations, browser onboarding, or management mutations. The
+sanitized reproduction and audit correlation are tracked in
+[#822](https://github.com/RhinoLink-Tech/data-fabric/issues/822).
+
 The connector uses bilingual name and examples, so `minWorkbuddyVersion` is 4.24.0. The self-hosted connector uses `source: data-fabric-selfhost`, separate from the hosted OAuth connector. Verify source availability on the platform. The matching MCP server key is generated together with the source. The standalone and embedded Skill marketplace metadata is defined once in [`skill-marketplace-metadata.json`](skill-marketplace-metadata.json), currently version 1.2.9. The standalone marketplace asset keeps its immutable `data-fabric-connections` name; the connector's embedded Skill remains `data-fabric-access`. WorkBuddy caps the English display name at 60 characters; the package builder enforces that limit. The connector manifest has an independent version; do not change either version merely by rebuilding the archives.
 
 ### Skill v1.2.9 release note
