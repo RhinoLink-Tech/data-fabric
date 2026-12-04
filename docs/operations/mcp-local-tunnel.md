@@ -85,3 +85,74 @@ database volumes: do not use it for a deployment whose data must survive.
 For encrypted backups and recovery of metadata and key material, follow the
 [backup and recovery runbook](mcp-profile-backup-recovery.md). Test restores
 separately before depending on the demonstration.
+
+### Windows Docker Desktop host-reboot recovery
+
+Use this path when the Data Fabric stack runs in Docker Desktop on Windows and
+a remote MCP client reports a tunnel error, cannot reach the login page, or
+asks to reconnect after the host restarts. Run these commands in **Windows
+PowerShell**, rather than an unrelated WSL distribution whose Docker Desktop
+integration may be disabled. They are status/start checks only: they do not
+print credentials, rebuild images, delete volumes, or send a query.
+
+First make sure that the Docker engine is actually running. A stopped engine
+can leave a separately started tunnel process present while its gateway and
+proxy are unavailable.
+
+```powershell
+docker desktop status
+docker desktop start                 # only when status is not "running"
+
+$deadline = (Get-Date).AddMinutes(2)
+do {
+  Start-Sleep -Seconds 2
+  $status = docker desktop status 2>&1 | Out-String
+} until ($status -match 'Status\s+running' -or (Get-Date) -ge $deadline)
+
+if ($status -notmatch 'Status\s+running') {
+  throw 'Docker Desktop did not become ready within two minutes. Inspect Docker Desktop before continuing.'
+}
+
+docker version                       # must show both Client and Server
+```
+
+If the `docker desktop` subcommand is not installed, start the existing Docker
+Desktop application normally, wait until its engine reports ready, and then
+run `docker version`. Do not install a second Docker engine or enable a broad
+WSL integration merely to work around this check.
+
+Next, operate only the selected Data Fabric Compose project and the exact
+overlay files used for that deployment. The example below is the synthetic
+profile from this document; replace the project name and file list as a unit
+for another profile. Do **not** copy commands for another local project and do
+not substitute `down -v`. Run the example from the Data Fabric checkout root.
+
+```powershell
+docker compose -p data-fabric-demo `
+  -f deploy/mcp/docker-compose.yml `
+  -f deploy/mcp/docker-compose.postgres.yml `
+  -f deploy/mcp/docker-compose.tunnel.yml ps
+
+docker compose -p data-fabric-demo `
+  -f deploy/mcp/docker-compose.yml `
+  -f deploy/mcp/docker-compose.postgres.yml `
+  -f deploy/mcp/docker-compose.tunnel.yml up -d
+```
+
+Wait for the selected gateway, proxy (when used), metadata database and tunnel
+connector to become healthy or running. Then check the public MCP route before
+opening the client authorization flow. Substitute your public MCP origin; an
+unauthenticated `401` plus a `www-authenticate` header is the expected healthy
+result, not a failure. A tunnel error, `502`, `503`, timeout, or missing
+challenge means the deployment still needs operator diagnosis.
+
+```powershell
+$publicMcpEndpoint = 'https://mcp.example.com/mcp'
+curl.exe -sS -D - -o NUL --max-time 15 $publicMcpEndpoint
+```
+
+Only after this check succeeds, return to WorkBuddy, Codex, or another MCP
+client and use its **Reconnect** action. A reboot or expired access token can
+still require the user to sign in again; the gateway cannot safely renew a
+client-owned OAuth session. Do not paste access tokens, source passwords, or
+connection strings into a chat, browser URL, issue, or diagnostic output.
