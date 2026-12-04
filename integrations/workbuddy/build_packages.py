@@ -98,9 +98,13 @@ def main():
     connector["icon.png"] = icon
     connector.update({"skills/data-fabric-access/" + name: value for name, value in skill.items()})
     write_zip(output / "data-fabric-workbuddy-connector.zip", connector)
-    standalone = {"data-fabric-access/" + name: value for name, value in skill.items()}
-    # WorkBuddy standalone Skill uploads use a root-level icon. Keep this byte-for-byte
-    # identical to the connector asset so either installation path keeps its identity.
+    # WorkBuddy's standalone-Skill uploader requires SKILL.md at the archive root.
+    # Connector archives use a nested skills/ path, but that layout is rejected for
+    # direct Skill publishing.
+    standalone = dict(skill)
+    # Keep an icon asset in standalone archives for clients that recognize it. WorkBuddy's
+    # local standalone importer may use its default avatar instead; marketplace avatar
+    # configuration remains a separate platform-side publishing setting.
     standalone["icon.png"] = icon
     write_zip(output / "data-fabric-workbuddy-skill.zip", standalone)
     print("Created WorkBuddy connector and standalone skill packages in", output)
