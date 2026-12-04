@@ -29,7 +29,7 @@ class PackageTest(unittest.TestCase):
         self.assert_no_placeholder_labels("probing and demonstration are ordinary words")
 
     def test_marketplace_skill_version_is_current_release(self):
-        self.assertEqual(MARKET_METADATA["version"], "1.2.6")
+        self.assertEqual(MARKET_METADATA["version"], "1.2.7")
 
     def test_build_is_reproducible(self):
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
@@ -73,7 +73,7 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(fields["DATA_FABRIC_BASE_URL"]["type"], "text")
                 self.assertTrue(fields["DATA_FABRIC_BASE_URL"]["required"])
                 self.assertNotIn("DATA_FABRIC_MCP_ENDPOINT", fields)
-                guide = standalone.read("data-fabric-access/references/workbuddy-setup-zh.md").decode()
+                guide = standalone.read("references/workbuddy-setup-zh.md").decode()
                 self.assertIn("完整 HTTPS 服务根地址", guide)
                 self.assertIn("不含 /mcp 和末尾斜杠", guide)
 
@@ -117,7 +117,7 @@ class PackageTest(unittest.TestCase):
                         continue
                     rel = path.relative_to(ROOT / "skills/data-fabric-query").as_posix()
                     a = connector.read("skills/data-fabric-access/" + rel)
-                    b = standalone.read("data-fabric-access/" + rel)
+                    b = standalone.read(rel)
                     self.assertEqual(a, b)
                     if rel.endswith(".md"):
                         self.assert_no_placeholder_labels(a.decode())
@@ -130,9 +130,9 @@ class PackageTest(unittest.TestCase):
                                     "description_en:", "version:", "author:"):
                             self.assertIn(key, a.decode().split("\n---\n", 1)[0])
                 guide_path = "references/workbuddy-setup-zh.md"
-                entry = standalone.read("data-fabric-access/SKILL.md").decode()
+                entry = standalone.read("SKILL.md").decode()
                 self.assertIn(guide_path, entry)
-                guide = standalone.read("data-fabric-access/" + guide_path).decode()
+                guide = standalone.read(guide_path).decode()
                 self.assertIn("list_source_types", guide)
                 self.assertIn("begin_data_source_update", guide)
                 self.assertIn("begin_data_source_onboarding", entry)
@@ -153,7 +153,7 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("These tools must be enabled", entry)
                 self.assertIn("Say explicitly that Data Fabric was not called", entry)
                 self.assertIn("not a verified `translate_sql` result", entry)
-                tool_reference = standalone.read("data-fabric-access/references/tools.md").decode()
+                tool_reference = standalone.read("references/tools.md").decode()
                 self.assertRegex(tool_reference, r"no Data Fabric tool result is\s+available")
                 self.assertIn("do not use a manually inferred SQL rewrite", tool_reference)
                 self.assertIn("自己部署", meta["description_zh"])
@@ -161,6 +161,7 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(meta["source"], "data-fabric-selfhost")
                 self.assertIn("name: data-fabric-access", entry.split("\n---\n", 1)[0])
                 self.assertIn("manage an existing source", entry.lower())
+                self.assertNotIn("data-fabric-access/SKILL.md", standalone.namelist())
                 connector_icon = connector.read("icon.png")
                 self.assertTrue(connector_icon.startswith(b"\x89PNG\r\n\x1a\n"))
                 self.assertEqual(standalone.read("icon.png"), connector_icon)
