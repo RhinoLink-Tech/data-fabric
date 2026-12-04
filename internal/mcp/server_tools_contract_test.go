@@ -122,6 +122,35 @@ func TestRegisteredToolsMatchContractWithTranslationDisabled(t *testing.T) {
 	}
 }
 
+// MCP annotations are advisory metadata for clients such as Codex and
+// WorkBuddy. They must agree with the server's actual read-only boundary so a
+// client can request an appropriate confirmation without treating every
+// discovery/query call as a mutation.
+func TestCoreToolsAdvertiseExplicitSafetyHints(t *testing.T) {
+	srv := contractServer(true)
+
+	for name, registered := range srv.server.ListTools() {
+		hints, ok := knownToolSafetyHints[name]
+		if !ok {
+			t.Errorf("registered tool %q has no explicit safety classification", name)
+			continue
+		}
+		annotations := registered.Tool.Annotations
+		if annotations.ReadOnlyHint == nil || *annotations.ReadOnlyHint != hints.readOnly {
+			t.Errorf("%s readOnlyHint = %v, want %t", name, annotations.ReadOnlyHint, hints.readOnly)
+		}
+		if annotations.DestructiveHint == nil || *annotations.DestructiveHint != hints.destructive {
+			t.Errorf("%s destructiveHint = %v, want %t", name, annotations.DestructiveHint, hints.destructive)
+		}
+		if annotations.IdempotentHint == nil || *annotations.IdempotentHint != hints.idempotent {
+			t.Errorf("%s idempotentHint = %v, want %t", name, annotations.IdempotentHint, hints.idempotent)
+		}
+		if annotations.OpenWorldHint == nil || *annotations.OpenWorldHint != hints.openWorld {
+			t.Errorf("%s openWorldHint = %v, want %t", name, annotations.OpenWorldHint, hints.openWorld)
+		}
+	}
+}
+
 // Every registered tool must be documented: this reads the real doc file, not
 // this file's table, so implementation-first changes cannot pass unnoticed
 // (#181).

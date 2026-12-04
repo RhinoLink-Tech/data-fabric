@@ -64,6 +64,21 @@ The `list_data_sources` response retains `data_sources` and page `count`, and ad
   role and are available through remote MCP; policy publication uses the shared
   metadata database and the same revision contract as the REST admin endpoints.
 
+## Client safety metadata
+
+Every advertised tool carries MCP `annotations` with explicit
+`readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`
+values. Discovery, source/schema inspection, SQL validation/translation,
+read-only querying and query paging are marked read-only. Source inventory and
+connection testing are also read-only; a connection test still reaches the
+already configured upstream database. Starting an onboarding/update browser
+flow and all source/policy mutations are marked non-read-only; only
+`delete_data_source` is marked destructive.
+
+These annotations are client guidance, not authorization. The gateway still
+enforces OAuth scopes, current tenant/owner/grant checks, and the server-side
+read-only SQL validator for every call.
+
 ## Failure semantics (two channels)
 
 Tool failures reach the client through two distinct channels:
