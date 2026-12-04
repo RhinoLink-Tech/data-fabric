@@ -13,7 +13,7 @@ python3 -m unittest discover -s integrations/workbuddy -p 'test_*.py'
 
 The default package keeps the HTTPS-prefixed host/path template that previously passed WorkBuddy package parsing. To prepare an alternative matching the current official variable-plus-path example, run `python3 integrations/workbuddy/build_packages.py /tmp/data-fabric-workbuddy-base --url-mode base-url`. Its form accepts an HTTPS service root with an optional port, without `/mcp` or a trailing slash. This alternative has not been parsed or accepted by the WorkBuddy platform; test it there before selecting it for release. The form does not itself enforce those formatting requirements.
 
-The output directory contains `data-fabric-workbuddy-connector.zip` (configuration, icon and Skill) and `data-fabric-workbuddy-skill.zip` (a standalone Skill with the same product icon). The generator copies the shared `skills/data-fabric-query` and adds the WorkBuddy marketplace metadata only to the packaged copy. It includes the references and license; it does not package real credentials.
+The output directory contains `data-fabric-workbuddy-connector.zip` (configuration, icon and Skill) and `data-fabric-workbuddy-skill.zip` (a standalone Skill plus the product icon asset). The generator copies the shared `skills/data-fabric-query` and adds the WorkBuddy marketplace metadata only to the packaged copy. It includes the references and license; it does not package real credentials.
 
 For a Chinese first-use walkthrough, see [Quick Start](QUICKSTART-zh.md).
 
@@ -27,7 +27,11 @@ The connector uses bilingual name and examples, so `minWorkbuddyVersion` is 4.24
 
 ### Skill v1.2.6 release note
 
-This Skill release adds the connector-recovery contract: if Data Fabric is unavailable, expired, or requires authorization, the Skill must say that Data Fabric was not called, direct the user to reconnect and finish browser authorization, then rediscover tools. It must not present a model-generated SQL rewrite, source list, schema, or query result as a verified Data Fabric result. It also packages the same Data Fabric icon for standalone-Skill uploads and connector imports, avoiding a platform default-icon fallback. The separately versioned self-hosted connector is v1.2.1 and bundles this v1.2.6 Skill. These source-package versions are ready for a future marketplace update; building the ZIP files neither uploads nor submits them to WorkBuddy.
+This Skill release adds the connector-recovery contract: if Data Fabric is unavailable, expired, or requires authorization, the Skill must say that Data Fabric was not called, direct the user to reconnect and finish browser authorization, then rediscover tools. It must not present a model-generated SQL rewrite, source list, schema, or query result as a verified Data Fabric result. It also packages the same Data Fabric icon asset for connector imports and clients that recognize standalone archive icons. The separately versioned self-hosted connector is v1.2.1 and bundles this v1.2.6 Skill. These source-package versions are ready for a future marketplace update; building the ZIP files neither uploads nor submits them to WorkBuddy.
+
+### Standalone Skill icon in WorkBuddy
+
+The standalone archive includes a root-level `icon.png`, and the connector archive includes the identical asset. However, a local WorkBuddy standalone-Skill import was verified to unpack `SKILL.md`, `LICENSE.txt`, and references without retaining that archive icon. In that installation path, WorkBuddy displays its default avatar even when the archive contains the product asset. Configure the deep-blue Data Fabric image in the WorkBuddy Open Platform Skill **avatar/icon** field when publishing or updating the listing; do not copy files into the application's local skill cache. Confirm the marketplace/detail page shows the configured avatar after the update.
 
 ## Capabilities and deployment version
 
