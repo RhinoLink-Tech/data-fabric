@@ -258,12 +258,15 @@ Server(("0.0.0.0",1025),Handler).serve_forever()
   actual=actual.replace('proxy_set_header X-Forwarded-Port 443;', 'proxy_set_header X-Forwarded-Port '+chr(34)*2+';')
   actual=actual.replace('/etc/df-proxy/tls.crt','/work/cert.pem').replace('/etc/df-proxy/tls.key','/work/key.pem')
   actual=actual.replace('proxy_set_header Host 127.0.0.1;', 'proxy_set_header Host $http_host;').replace('proxy_set_header X-Forwarded-Host 127.0.0.1;', 'proxy_set_header X-Forwarded-Host $http_host;')
-  marker='  location = /mcp { proxy_pass $gateway; }'
+  # Only the opening line is stable: 39fc4c5 turned the fixture's /mcp block into several lines.
+  marker='  location = /mcp {'
   cookies=('add_header Set-Cookie "AUTH_SESSION_ID=; Path=/identity/realms/df-selfservice-test/; Max-Age=0; Secure; HttpOnly; SameSite=None" always; '
            'add_header Set-Cookie "KC_AUTH_SESSION_HASH=; Path=/identity/realms/df-selfservice-test/; Max-Age=0; Secure; HttpOnly; SameSite=None" always; '
            'add_header Set-Cookie "KC_RESTART=; Path=/identity/realms/df-selfservice-test/; Max-Age=0; Secure; HttpOnly; SameSite=None" always; ')
   freshReg='  location = /register/start { '+cookies+'return 302 https://public.example/identity/realms/df-selfservice-test/protocol/openid-connect/registrations; }'
   freshAccount='  location = /account/start { '+cookies+'return 302 https://public.example/identity/realms/df-selfservice-test/account/; }'
+  # A stale marker must stop here; str.replace would otherwise drop both routes silently.
+  if actual.count(marker)!=1:raise RuntimeError('identity proxy fixture no longer contains the /mcp route marker')
   actual=actual.replace(marker,freshReg+'\n'+freshAccount+'\n'+marker)
   (spool/'actual.conf').write_text(actual)
   r=run(['docker','run','-d','--name',prodproxy,'--network',network,'-p','127.0.0.1::443','-v',td+':/work:ro','-v',str(spool/'actual.conf')+':/etc/nginx/conf.d/default.conf:ro','nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10'])
