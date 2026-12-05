@@ -16,7 +16,8 @@ env=os.environ.copy()
 env.update(KC_BOOTSTRAP_ADMIN_USERNAME=admin,KC_BOOTSTRAP_ADMIN_PASSWORD=password,KC_PROXY_HEADERS='xforwarded',KC_HOSTNAME_STRICT='false')
 created_network=False;created=[]
 def run(args,**kwargs):
- return subprocess.run(args,capture_output=True,text=True,timeout=35,**kwargs)
+ # 35s bounds Docker, OpenSSL and psql; a caller may allow longer for a step that compiles.
+ return subprocess.run(args,capture_output=True,text=True,timeout=kwargs.pop('timeout',35),**kwargs)
 class Parser(HTMLParser):
  def __init__(self):
   super().__init__();self.links=[];self.forms={}
@@ -407,7 +408,8 @@ Server(("0.0.0.0",1025),Handler).serve_forever()
   print('PASS: account switch clears stale auth cookies and signs in the new user')
   testenv=os.environ.copy()
   testenv.update(DF_SELF_SERVICE_TEST_ISSUER=base+'/realms/df-selfservice-test',DF_SELF_SERVICE_TEST_CA=str(cert),DF_SELF_SERVICE_TEST_TOKEN=str(tokenfile),DF_SELF_SERVICE_TEST_OTHER_TOKEN=str(tokenfile2),DF_SELF_SERVICE_TEST_SOURCE_PORT=str(pgport))
-  test=run([shutil.which('go') or 'go','test','./cmd/server','-run','^TestSelfServiceRealKeycloakMCPInitialize$','-count=1'],cwd=str(pathlib.Path(__file__).resolve().parents[1]),env=testenv)
+  # A cold run downloads modules and compiles the cmd/server test binary first (about 130s on a fast arm64 host), far beyond the 35s default.
+  test=run([shutil.which('go') or 'go','test','./cmd/server','-run','^TestSelfServiceRealKeycloakMCPInitialize$','-count=1'],cwd=str(pathlib.Path(__file__).resolve().parents[1]),env=testenv,timeout=900)
   if test.returncode:
    print('Go integration test output:',test.stdout[-1500:].replace(token.json()['access_token'],'[redacted]').replace(token2.json()['access_token'],'[redacted]'))
    raise RuntimeError('Keycloak-to-MCP integration failed')
