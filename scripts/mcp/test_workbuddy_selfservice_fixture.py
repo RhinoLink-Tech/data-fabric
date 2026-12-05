@@ -34,6 +34,27 @@ class WorkBuddySelfServiceFixtureTests(unittest.TestCase):
             "the two-row first page must have one deterministic continuation row",
         )
 
+    def test_proxy_fixture_keeps_the_signup_route_marker(self):
+        """The harness splices /register/start and /account/start before this exact line."""
+        tree = ast.parse(HARNESS.read_text(encoding="utf-8"), filename=str(HARNESS))
+        markers = [
+            node.value.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "marker" for target in node.targets)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ]
+
+        self.assertEqual(len(markers), 1, "proxy route marker must be unambiguous")
+        fixture = (ROOT / "scripts" / "fixtures" / "workbuddy-identity-proxy.conf").read_text(encoding="utf-8")
+        self.assertEqual(
+            fixture.count(markers[0]),
+            1,
+            "the identity proxy fixture no longer contains the harness route marker; "
+            "update the harness when changing its /mcp block",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
