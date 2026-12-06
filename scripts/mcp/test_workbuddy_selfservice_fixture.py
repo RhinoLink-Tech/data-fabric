@@ -55,6 +55,40 @@ class WorkBuddySelfServiceFixtureTests(unittest.TestCase):
             "update the harness when changing its /mcp block",
         )
 
+    def test_go_integration_step_allows_a_cold_compile(self):
+        """A cold `go test` downloads modules and compiles first; the default cap stops it at 35 seconds."""
+        tree = ast.parse(HARNESS.read_text(encoding="utf-8"), filename=str(HARNESS))
+        steps = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "run"
+            and node.args and isinstance(node.args[0], ast.List)
+            and any(isinstance(item, ast.Constant) and item.value == "./cmd/server" for item in node.args[0].elts)
+        ]
+
+        self.assertEqual(len(steps), 1, "the Go integration step must be unambiguous")
+        timeout = next((keyword.value for keyword in steps[0].keywords if keyword.arg == "timeout"), None)
+        self.assertIsInstance(timeout, ast.Constant, "the Go integration step must set its own timeout")
+        self.assertGreaterEqual(
+            timeout.value,
+            600,
+            "a cold download and compile of the cmd/server test binary takes minutes, not 35 seconds",
+        )
+
+        helpers = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "run"]
+        self.assertEqual(len(helpers), 1, "the subprocess helper must be unambiguous")
+        accepts = any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute) and node.func.attr == "pop"
+            and isinstance(node.func.value, ast.Name) and node.func.value.id == "kwargs"
+            and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "timeout"
+            for node in ast.walk(helpers[0])
+        )
+        self.assertTrue(
+            accepts,
+            "run() must take a caller-supplied timeout; a fixed keyword fails on a duplicate argument",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
