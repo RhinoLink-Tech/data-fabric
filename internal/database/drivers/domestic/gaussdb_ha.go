@@ -50,6 +50,9 @@ func (m *GaussDBHAManager) GetClusterState(ctx context.Context, db *sql.DB) (*Ga
 		}
 		state.Nodes = append(state.Nodes, node)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to get cluster state: %w", err)
+	}
 
 	return state, nil
 }
