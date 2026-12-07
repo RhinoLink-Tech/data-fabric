@@ -17,9 +17,12 @@ import (
 func (env *Environment) tableAuthorizationPolicy() security.TableAuthorizationConfig {
 	sources := make(map[string]security.DataSourceTablePolicy, len(env.Sources)+len(env.TenantBSources))
 	register := func(source Source, tenant string) {
-		scopes := []security.TableScope{
-			{Schema: source.Schema, Table: "orders", Columns: []string{"id", "amount", "status", "created_at"}},
-			{Schema: source.Schema, Table: "order_items", Columns: []string{"id", "order_id", "item", "quantity", "discount"}},
+		scopes := source.Scopes
+		if len(scopes) == 0 {
+			scopes = []security.TableScope{
+				{Schema: source.Schema, Table: "orders", Columns: []string{"id", "amount", "status", "created_at"}},
+				{Schema: source.Schema, Table: "order_items", Columns: []string{"id", "order_id", "item", "quantity", "discount"}},
+			}
 		}
 		if source.Type == "trino" {
 			scopes = []security.TableScope{
@@ -149,10 +152,13 @@ func (env *Environment) policyAdminRequest(ctx context.Context, slot, method, pa
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	client := &http.Client{Timeout: 20 * time.Second}
+	// Reference management endpoints are either loopback or disposable bridge
+	// addresses. They must not inherit a developer proxy configuration.
+	transport := &http.Transport{Proxy: nil}
 	if strings.HasPrefix(base, "https://") && env.TLSConfig != nil {
-		client.Transport = &http.Transport{TLSClientConfig: env.TLSConfig.Clone()}
+		transport.TLSClientConfig = env.TLSConfig.Clone()
 	}
+	client := &http.Client{Timeout: 20 * time.Second, Transport: transport}
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
