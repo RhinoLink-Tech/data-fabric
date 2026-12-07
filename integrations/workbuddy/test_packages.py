@@ -73,6 +73,38 @@ class PackageTest(unittest.TestCase):
                 builds.append(built)
         self.assertEqual(builds[0], builds[1])
 
+    def test_expert_package_declares_connector_dependency_and_bundles_skill(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([
+                sys.executable, str(HERE / "build_expert_package.py"), tmp,
+                "--publisher-email", "maintainer@example.com",
+            ], check=True)
+            with ZipFile(Path(tmp) / "data-fabric-workbuddy-expert.zip") as archive:
+                self.assertIsNone(archive.testzip())
+                plugin = json.loads(archive.read(".codebuddy-plugin/plugin.json"))
+                self.assertEqual(plugin["dependencies"], {"connectors": ["data-fabric-selfhost"]})
+                self.assertEqual(plugin["agentName"], "data-fabric-source-analyst")
+                self.assertEqual(plugin["plugin"], plugin["name"])
+                self.assertEqual(len(plugin["tags"]), 3)
+                self.assertEqual(len(plugin["quickPrompts"]), 3)
+                self.assertEqual(plugin["defaultInitPrompt"]["zh"], plugin["quickPrompts"][0]["zh"])
+                self.assertGreaterEqual(len(plugin["displayDescription"]["zh"]), 40)
+                self.assertLessEqual(len(plugin["displayDescription"]["zh"]), 50)
+                self.assertIn("skills/data-fabric-query/SKILL.md", archive.namelist())
+                self.assertIn("connector dependency", archive.read("README.md").decode())
+                agent = archive.read("agents/data-fabric-source-analyst.md").decode()
+                self.assertIn("must approve connection and authorization", agent)
+                self.assertNotIn("access token", archive.read(".codebuddy-plugin/plugin.json").decode().lower())
+
+    def test_expert_builder_rejects_missing_publisher_contact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run([
+                sys.executable, str(HERE / "build_expert_package.py"), tmp,
+                "--publisher-email", "not-an-email",
+            ], text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("monitored publisher contact", result.stderr)
+
     def test_optional_base_url_mode_uses_complete_https_origin(self):
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([sys.executable, str(HERE / "build_packages.py"), tmp, "--url-mode", "base-url"], check=True)
@@ -170,6 +202,8 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("TLS with verified server identity", entry)
                 self.assertIn("These tools must be enabled", entry)
                 self.assertIn("Say explicitly that Data Fabric was not called", entry)
+                self.assertIn("Installing this standalone Skill does **not** install", entry)
+                self.assertIn("Data Fabric Self-hosted", entry)
                 self.assertIn("not a verified `translate_sql` result", entry)
                 tool_reference = standalone.read("references/tools.md").decode()
                 self.assertRegex(tool_reference, r"no Data Fabric tool result is\s+available")
