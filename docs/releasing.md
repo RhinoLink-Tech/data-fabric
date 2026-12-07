@@ -17,7 +17,7 @@ The Go workflow checks pull requests and pushes to master. The `publish-containe
    Also confirm changed Go files are formatted with gofmt. Link the successful CI run and any applicable integration/recovery rehearsal.
 4. Confirm README, configuration, and the registered-source support matrix match the release code. Include the versioned upgrade and recovery guide.
 5. Move relevant Unreleased entries in [CHANGELOG.md](../CHANGELOG.md) under the selected version and date. Call out breaking changes and migration steps.
-6. Review the source, binary, and container artifact inventory and attach applicable license materials. Follow the [release artifact provenance checklist](operations/release-artifact-provenance.md).
+6. Review the source, binary, and container artifact inventory and attach applicable license materials. Follow the [release artifact provenance checklist](operations/release-artifact-provenance.md) and the [container image provenance and registry-boundary inventory](security/container-image-provenance.md). Do not infer a third-party image license or redistribution right from its registry name.
 7. From the exact reviewed SHA, prepare the selected artifacts and record SHA-256 checksums. The source archive must contain LICENSE and THIRD_PARTY_NOTICES.md. Generate its checksum with `scripts/release/source_archive_checksum.sh /path/to/data-fabric-vX.Y.Z-source.tar.gz`: the adjacent `.sha256` records the archive basename, so it checks the downloaded file instead of a build-host path.
 8. Create and push an annotated tag, for example git tag -a vX.Y.Z -m "Release vX.Y.Z" and git push origin vX.Y.Z.
 9. Create a GitHub Release with highlights, fixes, known limitations, the upgrade guide, changelog link, source commit, and checksums.
