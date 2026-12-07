@@ -69,7 +69,7 @@ The first enabled startup seeds revision 1 from `table_authorization` in the sha
 
 Administrators can inspect and preflight policy changes before publishing:
 
-- REST: `GET /internal/table-policy`, `GET /internal/table-policy/versions/{revision}`, `GET /internal/table-policy/publications`, and `POST /internal/table-policy/validate`.
+- REST: `GET /internal/table-policy`, `GET /internal/table-policy/versions/{revision}`, `GET /internal/table-policy/publications`, and `POST /internal/table-policy/validate`. Publication history accepts an optional integer `limit` from 1 through 100 and returns up to 50 records by default. An invalid limit returns HTTP 400.
 - REST publication: `POST /internal/table-policy/publish` with `expectedRevision` and a complete `policy` object.
 - Remote MCP: `get_table_policy`, `validate_table_policy`, `publish_table_policy`, and `list_table_policy_publications`. These tools are registered only while managed table authorization is active.
 

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Reject invalid `limit` values on the REST table-policy publication history endpoint with HTTP 400 (#674).
+
 ## [v2.1.0-preview.3] - 2026-11-25
 
 ### Added
