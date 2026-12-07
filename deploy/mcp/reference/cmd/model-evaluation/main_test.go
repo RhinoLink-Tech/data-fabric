@@ -1,0 +1,68 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func resultEnvelope(t *testing.T, payload map[string]any) json.RawMessage {
+	t.Helper()
+	text, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := json.Marshal(map[string]any{"content": []map[string]string{{"text": string(text)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func TestPublicPageHidesContinuationState(t *testing.T) {
+	raw := resultEnvelope(t, map[string]any{
+		"queryId": "internal-query", "slug": "internal-slug", "token": "internal-token", "nextUri": "/fetch/internal-token",
+		"columns": []map[string]string{{"name": "id", "type": "integer"}}, "entries": [][]int{{1}, {2}}, "totalCount": 3,
+	})
+	result := publicPage(raw, map[string]cursor{})
+	for _, forbidden := range []string{"internal-query", "internal-slug", "internal-token", "nextUri"} {
+		if strings.Contains(result, forbidden) {
+			t.Fatalf("public page leaked %q: %s", forbidden, result)
+		}
+	}
+	if !strings.Contains(result, `"result_id":"result_1"`) || !strings.Contains(result, `"has_more":true`) {
+		t.Fatalf("public page did not expose local continuation state: %s", result)
+	}
+}
+
+func TestPublicSourcesStripsConnectionTopology(t *testing.T) {
+	raw := resultEnvelope(t, map[string]any{
+		"count": 1,
+		"data_sources": []map[string]any{{
+			"id": "source-1", "name": "orders", "type": "postgresql", "status": "active",
+			"host": "private.example", "port": 5432, "username": "operator", "password": "must-not-leak",
+		}},
+	})
+	result := publicSources(raw)
+	for _, forbidden := range []string{"private.example", "5432", "operator", "must-not-leak", "host", "password"} {
+		if strings.Contains(result, forbidden) {
+			t.Fatalf("public source list leaked %q: %s", forbidden, result)
+		}
+	}
+	for _, expected := range []string{"source-1", "orders", "postgresql", "active"} {
+		if !strings.Contains(result, expected) {
+			t.Fatalf("public source list omitted %q: %s", expected, result)
+		}
+	}
+}
+
+func TestEvaluationToolSetExcludesMutations(t *testing.T) {
+	for _, name := range []string{"rename_data_source", "set_data_source_status", "delete_data_source", "create_data_source"} {
+		if allowedTool(name) {
+			t.Fatalf("evaluation unexpectedly permits mutation tool %q", name)
+		}
+	}
+	if !allowedTool("test_data_source_connection") {
+		t.Fatal("evaluation must include the non-mutating management probe")
+	}
+}
