@@ -65,7 +65,11 @@ func (tc *TablePolicyController) Publications(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "TABLE_POLICY_UNAVAILABLE"})
 		return
 	}
-	limit, _ := strconv.Atoi(c.Query("limit"))
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	if err != nil || limit < 1 || limit > 100 {
+		c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_PUBLICATION_LIMIT", "message": "limit must be an integer between 1 and 100"})
+		return
+	}
 	events, err := tc.manager.Publications(c.Request.Context(), limit)
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "TABLE_POLICY_HISTORY_UNAVAILABLE"})

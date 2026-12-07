@@ -10,22 +10,9 @@ import (
 
 	"github.com/RhinoLink-Tech/data-fabric/internal/security"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
 )
 
 func TestTablePolicyRESTValidatePublishAndAuditOutcomes(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:table-policy-controller-"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqlDB.Close()
-
 	initial := security.TableAuthorizationConfig{
 		Enabled: true,
 		DataSources: map[string]security.DataSourceTablePolicy{
@@ -35,11 +22,7 @@ func TestTablePolicyRESTValidatePublishAndAuditOutcomes(t *testing.T) {
 			}}},
 		},
 	}
-	authorizer := security.NewTableAuthorizer(initial)
-	manager, err := security.NewTablePolicyManager(db, authorizer, initial, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	manager := newTestTablePolicyManager(t, initial)
 	controller := NewTablePolicyController(manager)
 
 	gin.SetMode(gin.TestMode)
