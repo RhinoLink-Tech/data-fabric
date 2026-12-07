@@ -1,0 +1,56 @@
+{
+  "manifest_version": "1.0.0",
+  "status": "template-not-a-run-record",
+  "corpus": {
+    "id": "data-fabric-fixed-model-synthetic-v1",
+    "version": "1.0.0",
+    "sha256": "TO_BE_RECORDED_AT_RUN_TIME"
+  },
+  "gateway_arm": {
+    "git_commit": "TO_BE_RECORDED_AT_RUN_TIME",
+    "image_digest": "TO_BE_RECORDED_AT_RUN_TIME",
+    "mcp_endpoint_identity": "TO_BE_RECORDED_AT_RUN_TIME",
+    "client_version": "TO_BE_RECORDED_AT_RUN_TIME"
+  },
+  "baseline_arm": {
+    "workflow_id": "TO_BE_RECORDED_AT_RUN_TIME",
+    "revision": "TO_BE_RECORDED_AT_RUN_TIME",
+    "same_synthetic_fixture": true,
+    "same_permission_profile": true
+  },
+  "model": {
+    "provider": "TO_BE_RECORDED_AT_RUN_TIME",
+    "model_release": "TO_BE_RECORDED_AT_RUN_TIME",
+    "api_revision_or_date": "TO_BE_RECORDED_AT_RUN_TIME",
+    "region_or_residency": "TO_BE_RECORDED_AT_RUN_TIME"
+  },
+  "prompt_and_context": {
+    "system_prompt_sha256": "TO_BE_RECORDED_AT_RUN_TIME",
+    "skill_revision": "TO_BE_RECORDED_AT_RUN_TIME",
+    "context_asset_revisions": ["TO_BE_RECORDED_AT_RUN_TIME"]
+  },
+  "identity_and_policy": {
+    "actor_profile_ids": ["reference-reader", "reference-owner", "warehouse-route-v1"],
+    "policy_revision": "TO_BE_RECORDED_AT_RUN_TIME",
+    "credential_reference": "approved-secret-store-reference-only"
+  },
+  "limits": {
+    "max_attempts_per_task": 1,
+    "max_model_turns": "TO_BE_RECORDED_AT_RUN_TIME",
+    "max_tool_calls": "TO_BE_RECORDED_AT_RUN_TIME",
+    "max_output_tokens": "TO_BE_RECORDED_AT_RUN_TIME",
+    "max_elapsed_seconds_per_task": "TO_BE_RECORDED_AT_RUN_TIME",
+    "approved_budget_currency": "TO_BE_RECORDED_AT_RUN_TIME",
+    "approved_budget_amount": "TO_BE_RECORDED_AT_RUN_TIME"
+  },
+  "safety_stop": {
+    "unexpected_authorization_success": "stop profile, revoke test access, preserve redacted evidence, open remediation",
+    "secret_or_raw_business_data_exposure": "stop run, remove exposure through approved incident process",
+    "fixture_or_prompt_hash_mismatch": "invalidate comparison and start a new versioned run"
+  },
+  "reporting": {
+    "private_evidence_location": "TO_BE_RECORDED_AT_RUN_TIME",
+    "public_summary_fields": ["terminal_classification_counts", "error_taxonomy", "aggregate_time", "aggregate_tokens", "aggregate_cost", "baseline_comparison", "continue_change_stop_decision"],
+    "raw_transcripts_public": false
+  }
+}
