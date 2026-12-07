@@ -105,6 +105,10 @@ type Environment struct {
 	restKey string
 	oidcKey *rsa.PrivateKey
 	replica *replicaProfile
+	// warehouseFixtureLoaded tracks fixed schema/seed setup for the current
+	// disposable PostgreSQL service. The datasource may be withdrawn and
+	// re-registered between evaluation tasks without reapplying its SQL.
+	warehouseFixtureLoaded bool
 }
 
 // StopMetadataDatabase briefly stops the isolated reference stack's metadata
