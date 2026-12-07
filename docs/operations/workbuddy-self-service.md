@@ -1,5 +1,7 @@
 # WorkBuddy self-service onboarding (opt-in)
 
+[中文版本](workbuddy-self-service-zh.md)
+
 This experimental path provisions an isolated synthetic workspace on the first
 valid OIDC access token with a verified email. It is disabled by default. It
 is intended only for a dedicated WorkBuddy environment, not for provisioning
