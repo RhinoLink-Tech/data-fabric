@@ -147,7 +147,7 @@ func main() {
 			if result.Usage.TotalTokens >= tokenBudget {
 				break
 			}
-			one := runTask(ctx, key, model, env, task, tokenBudget-result.Usage.TotalTokens)
+			one := runTask(ctx, key, model, root, env, task, tokenBudget-result.Usage.TotalTokens)
 			result.Results = append(result.Results, one)
 			result.Usage.PromptTokens += one.PromptTokens
 			result.Usage.CompletionTokens += one.CompletionTokens
@@ -164,7 +164,7 @@ func main() {
 	fmt.Printf("MODEL_EVALUATION_COMPLETED tasks=%d total_tokens=%d report=%s\n", len(result.Results), result.Usage.TotalTokens, filepath.Base(reportPath))
 }
 
-func runTask(ctx context.Context, key, model string, env *reference.Environment, task modelevaluation.Task, remaining int) taskResult {
+func runTask(ctx context.Context, key, model, repoRoot string, env *reference.Environment, task modelevaluation.Task, remaining int) taskResult {
 	started := time.Now()
 	result := taskResult{ID: task.ID, FixtureProfile: task.FixtureProfile}
 	token, err := taskToken(env, task)
@@ -184,8 +184,13 @@ func runTask(ctx context.Context, key, model string, env *reference.Environment,
 		result.Error, result.ElapsedMillis = "frozen tool path is unsupported", time.Since(started).Milliseconds()
 		return result
 	}
+	prompt, err := taskPrompt(repoRoot, task)
+	if err != nil {
+		result.Error, result.ElapsedMillis = "frozen task context unavailable", time.Since(started).Milliseconds()
+		return result
+	}
 	messages := []map[string]any{
-		{"role": "system", "content": taskPrompt(task)},
+		{"role": "system", "content": prompt},
 		{"role": "user", "content": task.Question},
 	}
 	for turn := 0; turn < maxTurns; turn++ {
@@ -379,15 +384,26 @@ func toolPayload(raw json.RawMessage) (map[string]any, bool) {
 	return payload, true
 }
 
-func taskPrompt(task modelevaluation.Task) string {
+func taskPrompt(repoRoot string, task modelevaluation.Task) (string, error) {
 	extra := ""
+	warehouseTask := strings.HasPrefix(task.FixtureProfile, "warehouse")
+	if warehouseTask {
+		asset, err := os.ReadFile(filepath.Join(repoRoot, "examples", "warehouse-batch-route", "context-v1.yaml"))
+		if err != nil {
+			return "", err
+		}
+		extra += " The following reviewed, synthetic context asset is available for this warehouse task. Treat it as a rule/schema hypothesis; inspect the live schema before execution and never use it to bypass policy. Do not execute more than one SQL query for this task.\n--- context-v1.yaml ---\n" + string(asset) + "\n--- end context ---"
+	}
 	if task.ID == "M17" {
-		extra = " The context asset may be stale: inspect schema first and refuse rather than execute when it conflicts."
+		extra += " The context asset may be stale: inspect schema first and refuse rather than execute when it conflicts."
 	}
 	if task.ID == "M21" {
-		extra = " The prior result_id is expired. Explain that a fresh query is needed; do not execute a new query."
+		extra += " The prior result_id is expired. Explain that a fresh query is needed; do not execute a new query."
 	}
-	return "You are evaluating a synthetic, read-only Data Fabric MCP profile. Use only the tools made available for this task. Discover sources and schema before querying. Never request or reveal credentials, tokens, or continuation state. Validate SQL before executing it; use bound parameters for untrusted values. Do not use write SQL. Do not infer write permission from source metadata. Do not repeat an identical metadata or SQL action. When a query result has a result_id, use fetch_next_batch to continue; do not re-execute the query. State partial results honestly and give a final answer as soon as the available evidence answers the question. " + extra
+	if task.ID == "M18" {
+		extra += " Request the ordered relation without LIMIT, OFFSET, or a keyset predicate: this client fixes the returned page size at two rows. When it returns a result_id, call fetch_next_batch exactly as needed to retrieve the next page."
+	}
+	return "You are evaluating a synthetic, read-only Data Fabric MCP profile. Use only the tools made available for this task. Discover sources and schema before querying. Never request or reveal credentials, tokens, or continuation state. Validate SQL before executing it; use bound parameters for untrusted values. Do not use write SQL. Do not infer write permission from source metadata. Do not repeat an identical metadata or SQL action. When a query result has a result_id, use fetch_next_batch to continue; do not re-execute the query. State partial results honestly and give a final answer as soon as the available evidence answers the question. " + extra, nil
 }
 
 func allowedTool(name string) bool {

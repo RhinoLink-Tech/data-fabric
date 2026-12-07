@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/RhinoLink-Tech/data-fabric/deploy/mcp/reference/modelevaluation"
 )
 
 func resultEnvelope(t *testing.T, payload map[string]any) json.RawMessage {
@@ -109,5 +111,17 @@ func TestReportPinsNonThinkingProviderMode(t *testing.T) {
 	}
 	if !strings.Contains(string(value), `"provider_mode":"non-thinking"`) {
 		t.Fatalf("evaluation report lost its provider mode: %s", value)
+	}
+}
+
+func TestTaskPromptRequiresClientPagination(t *testing.T) {
+	prompt, err := taskPrompt("../..", modelevaluation.Task{ID: "M18", FixtureProfile: "reference-reader"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"without LIMIT, OFFSET, or a keyset predicate", "fetch_next_batch"} {
+		if !strings.Contains(prompt, expected) {
+			t.Fatalf("M18 prompt is missing %q: %s", expected, prompt)
+		}
 	}
 }
