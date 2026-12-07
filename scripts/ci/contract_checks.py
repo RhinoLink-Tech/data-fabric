@@ -48,7 +48,10 @@ JOBS = {
     "public-reference-acceptance": (),
     "postgres-tls-contract": ("TestPostgreSQLTLSVerification",),
 }
-SCHEDULED_JOBS = tuple(job for job in JOBS if job not in {"reference-contracts", "postgres-tls-contract"})
+# Scheduled and manually dispatched runs are eligible release candidates.  Keep
+# the compact reference job in that matrix because the image publication gate
+# requires its explicit PostgreSQL/MySQL/MariaDB evidence for the exact SHA.
+SCHEDULED_JOBS = tuple(job for job in JOBS if job != "postgres-tls-contract")
 REFERENCE = ("reference-contracts", "public-reference-acceptance")
 HDFS = ("hdfs-csv-contract", "hdfs-parquet-contract")
 SHARED_OBJECT_STORAGE = ("s3-csv-contract", "minio-csv-contract", *HDFS)

@@ -60,14 +60,14 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checks.parse_name_status(b"R100\0only_old_path\0")
 
-    def test_scheduled_matrix_preserves_old_jobs_without_duplicate_reference_jobs(self):
+    def test_scheduled_and_manual_matrix_includes_reference_release_gate(self):
         with patch.object(checks, "git_paths", side_effect=AssertionError("schedule must not need a diff")):
             for event in ("schedule", "workflow_dispatch"):
                 plan = checks.select_plan(event, "", "head")
                 self.assertEqual(plan["jobs"], list(checks.SCHEDULED_JOBS))
                 self.assertIn("full-checks", plan["jobs"])
                 self.assertIn("public-reference-acceptance", plan["jobs"])
-                self.assertNotIn("reference-contracts", plan["jobs"])
+                self.assertIn("reference-contracts", plan["jobs"])
                 self.assertNotIn("postgres-tls-contract", plan["jobs"])
 
     def test_git_rename_and_delete_preserve_connector_impact(self):
