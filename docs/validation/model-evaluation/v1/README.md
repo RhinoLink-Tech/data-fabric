@@ -37,6 +37,25 @@ coverage, frozen fixture hashes, tool-path expectations, and that the template
 does not contain credential-shaped values. It does **not** contact a model,
 gateway, or database.
 
+## Bounded real-model preflight
+
+`deploy/mcp/reference/cmd/model-evaluation-preflight` is an opt-in, single-task
+smoke path for an approved provider credential. It starts the disposable
+reference profile, uses only its generated MySQL and PostgreSQL fixtures, and
+allows the model exactly one `list_data_sources` MCP call before requesting a
+short summary. It is deliberately narrower than the 24-task corpus and must
+never be reported as a completed #456 evaluation.
+
+The command requires a local, mode-`0600` file containing exactly one line:
+`DEEPSEEK_API_KEY=<key>`. It does not run in CI and does not write that key,
+the temporary MCP token, raw prompts, or raw transcripts to the repository.
+Use `-image`, `-mysql-image`, and `-postgres-image` to select already-cached
+images; the command sets `--pull never` for the disposable reference stack.
+
+The public record may contain only aggregate classification, model/image
+identities, and token totals. An example successful aggregate preflight is in
+[`preflight-20261207.md`](preflight-20261207.md).
+
 ## Execute only after approval
 
 1. Copy `run-manifest.template.json` to an approved private evidence location.

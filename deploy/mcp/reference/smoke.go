@@ -236,7 +236,14 @@ func (env *Environment) rest(ctx context.Context, identity, method, path string,
 	if request != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	httpClient := &http.Client{Timeout: 20 * time.Second}
+	// Reference endpoints are published only to 127.0.0.1. Do not let a
+	// developer's HTTP(S)_PROXY setting route these disposable local requests
+	// through an external proxy; that can make a healthy local service look
+	// unavailable and leaks neither traffic nor generated credentials.
+	httpClient := &http.Client{
+		Timeout:   20 * time.Second,
+		Transport: &http.Transport{Proxy: nil},
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err

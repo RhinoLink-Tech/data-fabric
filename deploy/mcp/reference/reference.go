@@ -32,16 +32,24 @@ const (
 // Options controls a reference run. All Docker resources are scoped to a unique
 // Compose project. The default image is built from RepoRoot.
 type Options struct {
-	RepoRoot                      string
-	Output                        io.Writer
-	Keep                          bool
-	Image                         string
+	RepoRoot string
+	Output   io.Writer
+	Keep     bool
+	Image    string
+	// MySQLImage and PostgreSQLImage optionally select already-cached source
+	// images for an explicitly offline reference run. Empty values retain the
+	// pinned defaults used by regular acceptance.
+	MySQLImage                    string
+	PostgreSQLImage               string
 	SessionTTLSeconds             int
 	MaxConcurrentQueriesPerTenant int
 	MultiReplica                  bool
 	TrinoIntegration              bool
 	NoPull                        bool
-	GatewayMemoryLimitBytes       int64
+	// DirectContainerNetworking uses bridge-network addresses instead of
+	// published host ports when a Docker daemon's loopback is unreachable.
+	DirectContainerNetworking bool
+	GatewayMemoryLimitBytes   int64
 }
 
 type Source struct {
@@ -75,8 +83,11 @@ type RunInfo struct {
 // Environment is valid during the Run callback. It uses generated credentials
 // and contains only the synthetic sources started by this invocation.
 type Environment struct {
-	APIURL              string
-	MCPURL              string
+	APIURL string
+	MCPURL string
+	// CACertificatePath is the CA certificate that verifies the disposable
+	// reference MCP endpoint. It is valid only for the duration of Run.
+	CACertificatePath   string
 	TrinoCoordinatorURL string
 	TLSConfig           *tls.Config
 	RunInfo             RunInfo
@@ -168,11 +179,12 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 		}
 	}()
 	env := &Environment{
-		Sources: make(map[string]Source), TenantBSources: make(map[string]Source),
+		CACertificatePath: filepath.Join(directory, "ca", "ca.crt"),
+		Sources:           make(map[string]Source), TenantBSources: make(map[string]Source),
 		Identities: make(map[string]Identity), OwnerURLs: make(map[string]string),
 		stack: s, restKey: s.env["JWT_SECRET"],
 		RunInfo: RunInfo{
-			MySQLImage: mysqlImage, PostgreSQLImage: postgresImage,
+			MySQLImage: s.env["DF_REFERENCE_MYSQL_IMAGE"], PostgreSQLImage: s.env["DF_REFERENCE_POSTGRES_IMAGE"],
 			SessionTTLSeconds:       optionDefault(options.SessionTTLSeconds, 1800),
 			TenantConcurrency:       optionDefault(options.MaxConcurrentQueriesPerTenant, 25),
 			GatewayMemoryLimitBytes: options.GatewayMemoryLimitBytes,
@@ -221,7 +233,7 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 	stackReady = true
 	fmt.Fprintf(out, "Reference project %s on %s/%s, Docker %s, Compose %s\n",
 		s.project, runtime.GOOS, runtime.GOARCH, dockerVersion, composeVersion)
-	fmt.Fprintf(out, "Checkout: %s\nMySQL (metadata and source): %s\nPostgreSQL: %s\n", checkout(ctx, root), mysqlImage, postgresImage)
+	fmt.Fprintf(out, "Checkout: %s\nMySQL (metadata and source): %s\nPostgreSQL: %s\n", checkout(ctx, root), env.RunInfo.MySQLImage, env.RunInfo.PostgreSQLImage)
 	if options.TrinoIntegration {
 		fmt.Fprintf(out, "Trino coordinator: %s\n", trinoImage)
 	}
@@ -262,8 +274,8 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 		reference string
 		target    *uint64
 	}{
-		{mysqlImage, &env.RunInfo.MySQLImageSizeBytes},
-		{postgresImage, &env.RunInfo.PostgreSQLImageSizeBytes},
+		{env.RunInfo.MySQLImage, &env.RunInfo.MySQLImageSizeBytes},
+		{env.RunInfo.PostgreSQLImage, &env.RunInfo.PostgreSQLImageSizeBytes},
 	} {
 		sizeText, sizeErr := s.docker(ctx, "image", "inspect", "--format", "{{.Size}}", image.reference)
 		if sizeErr != nil {
@@ -345,6 +357,9 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 			return err
 		}
 		env.MCPURL = mcpBase + "/mcp"
+		if options.DirectContainerNetworking && env.TLSConfig != nil {
+			env.TLSConfig.ServerName = "data-fabric-mcp"
+		}
 	}
 	fmt.Fprintf(out, "Policy loaded and remote MCP ready in %s\n", elapsed(stage))
 
@@ -387,11 +402,19 @@ func newStack(root, directory string, options Options) *composeStack {
 	if concurrent == 0 {
 		concurrent = 25
 	}
+	mysqlReference := mysqlImage
+	if options.MySQLImage != "" {
+		mysqlReference = options.MySQLImage
+	}
+	postgresReference := postgresImage
+	if options.PostgreSQLImage != "" {
+		postgresReference = options.PostgreSQLImage
+	}
 	env := map[string]string{
 		"DF_REFERENCE_DIRECTORY":               filepath.ToSlash(directory),
 		"DF_REFERENCE_IMAGE":                   image,
-		"DF_REFERENCE_MYSQL_IMAGE":             mysqlImage,
-		"DF_REFERENCE_POSTGRES_IMAGE":          postgresImage,
+		"DF_REFERENCE_MYSQL_IMAGE":             mysqlReference,
+		"DF_REFERENCE_POSTGRES_IMAGE":          postgresReference,
 		"DF_REFERENCE_TRINO_IMAGE":             trinoImage,
 		"DF_REFERENCE_CONCURRENT_PER_TENANT":   strconv.Itoa(concurrent),
 		"DF_REFERENCE_SESSION_TTL_SECONDS":     strconv.Itoa(ttl),
@@ -435,9 +458,10 @@ func newStack(root, directory string, options Options) *composeStack {
 	return &composeStack{
 		root: root, directory: directory, project: project, image: image,
 		env: env, redact: strings.NewReplacer(secrets...), multiReplica: options.MultiReplica,
-		trinoIntegration:        options.TrinoIntegration,
-		noPull:                  options.NoPull,
-		gatewayMemoryLimitBytes: options.GatewayMemoryLimitBytes,
+		trinoIntegration:          options.TrinoIntegration,
+		noPull:                    options.NoPull,
+		directContainerNetworking: options.DirectContainerNetworking,
+		gatewayMemoryLimitBytes:   options.GatewayMemoryLimitBytes,
 	}
 }
 
