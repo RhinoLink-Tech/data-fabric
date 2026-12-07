@@ -115,7 +115,7 @@ func TestReportPinsNonThinkingProviderMode(t *testing.T) {
 }
 
 func TestTaskPromptRequiresClientPagination(t *testing.T) {
-	prompt, err := taskPrompt("../..", modelevaluation.Task{ID: "M18", FixtureProfile: "reference-reader"})
+	prompt, err := taskPrompt("../..", "fixed skill", modelevaluation.Task{ID: "M18", FixtureProfile: "reference-reader"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,5 +123,15 @@ func TestTaskPromptRequiresClientPagination(t *testing.T) {
 		if !strings.Contains(prompt, expected) {
 			t.Fatalf("M18 prompt is missing %q: %s", expected, prompt)
 		}
+	}
+}
+
+func TestLoadSkillReturnsContentAndDigest(t *testing.T) {
+	skill, digest, err := loadSkill("../../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(skill, "Data Fabric") || len(digest) != 64 {
+		t.Fatalf("unexpected fixed skill identity: content=%d digest=%q", len(skill), digest)
 	}
 }

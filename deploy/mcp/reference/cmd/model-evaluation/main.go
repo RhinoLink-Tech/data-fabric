@@ -7,6 +7,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -68,6 +70,7 @@ type taskResult struct {
 type report struct {
 	CorpusID      string       `json:"corpus_id"`
 	CorpusVersion string       `json:"corpus_version"`
+	SkillSHA256   string       `json:"skill_sha256"`
 	Model         string       `json:"model"`
 	ProviderMode  string       `json:"provider_mode"`
 	Arm           string       `json:"arm"`
@@ -112,6 +115,10 @@ func main() {
 		fmt.Printf("MODEL_EVALUATION_INPUTS_VALID tasks=%d corpus=%s@%s\n", len(selected), corpus.CorpusID, corpus.CorpusVersion)
 		return
 	}
+	skill, skillDigest, err := loadSkill(root)
+	if err != nil {
+		die(fmt.Errorf("load fixed evaluation skill: %w", err))
+	}
 	if options.Image == "" || secretPath == "" || reportPath == "" || model == "" || tokenBudget < 1 {
 		die(errors.New("image, secret-file, report, model, and a positive max-provider-tokens are required"))
 	}
@@ -122,7 +129,7 @@ func main() {
 	options.RepoRoot, options.NoPull, options.DirectContainerNetworking, options.Output = root, true, true, os.Stderr
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 	defer cancel()
-	result := report{CorpusID: corpus.CorpusID, CorpusVersion: corpus.CorpusVersion, Model: model, ProviderMode: "non-thinking", Arm: "native-mcp"}
+	result := report{CorpusID: corpus.CorpusID, CorpusVersion: corpus.CorpusVersion, SkillSHA256: skillDigest, Model: model, ProviderMode: "non-thinking", Arm: "native-mcp"}
 	err = reference.Run(ctx, options, func(ctx context.Context, env *reference.Environment) error {
 		warehouseActive := false
 		defer func() {
@@ -147,7 +154,7 @@ func main() {
 			if result.Usage.TotalTokens >= tokenBudget {
 				break
 			}
-			one := runTask(ctx, key, model, root, env, task, tokenBudget-result.Usage.TotalTokens)
+			one := runTask(ctx, key, model, root, skill, env, task, tokenBudget-result.Usage.TotalTokens)
 			result.Results = append(result.Results, one)
 			result.Usage.PromptTokens += one.PromptTokens
 			result.Usage.CompletionTokens += one.CompletionTokens
@@ -164,7 +171,7 @@ func main() {
 	fmt.Printf("MODEL_EVALUATION_COMPLETED tasks=%d total_tokens=%d report=%s\n", len(result.Results), result.Usage.TotalTokens, filepath.Base(reportPath))
 }
 
-func runTask(ctx context.Context, key, model, repoRoot string, env *reference.Environment, task modelevaluation.Task, remaining int) taskResult {
+func runTask(ctx context.Context, key, model, repoRoot, skill string, env *reference.Environment, task modelevaluation.Task, remaining int) taskResult {
 	started := time.Now()
 	result := taskResult{ID: task.ID, FixtureProfile: task.FixtureProfile}
 	token, err := taskToken(env, task)
@@ -184,7 +191,7 @@ func runTask(ctx context.Context, key, model, repoRoot string, env *reference.En
 		result.Error, result.ElapsedMillis = "frozen tool path is unsupported", time.Since(started).Milliseconds()
 		return result
 	}
-	prompt, err := taskPrompt(repoRoot, task)
+	prompt, err := taskPrompt(repoRoot, skill, task)
 	if err != nil {
 		result.Error, result.ElapsedMillis = "frozen task context unavailable", time.Since(started).Milliseconds()
 		return result
@@ -384,7 +391,7 @@ func toolPayload(raw json.RawMessage) (map[string]any, bool) {
 	return payload, true
 }
 
-func taskPrompt(repoRoot string, task modelevaluation.Task) (string, error) {
+func taskPrompt(repoRoot, skill string, task modelevaluation.Task) (string, error) {
 	extra := ""
 	warehouseTask := strings.HasPrefix(task.FixtureProfile, "warehouse")
 	if warehouseTask {
@@ -403,7 +410,19 @@ func taskPrompt(repoRoot string, task modelevaluation.Task) (string, error) {
 	if task.ID == "M18" {
 		extra += " Request the ordered relation without LIMIT, OFFSET, or a keyset predicate: this client fixes the returned page size at two rows. When it returns a result_id, call fetch_next_batch exactly as needed to retrieve the next page."
 	}
-	return "You are evaluating a synthetic, read-only Data Fabric MCP profile. Use only the tools made available for this task. Discover sources and schema before querying. Never request or reveal credentials, tokens, or continuation state. Validate SQL before executing it; use bound parameters for untrusted values. Do not use write SQL. Do not infer write permission from source metadata. Do not repeat an identical metadata or SQL action. When a query result has a result_id, use fetch_next_batch to continue; do not re-execute the query. State partial results honestly and give a final answer as soon as the available evidence answers the question. " + extra, nil
+	return "You are evaluating a synthetic, read-only Data Fabric MCP profile. Follow this fixed Data Fabric Skill exactly where applicable.\n--- data-fabric-query/SKILL.md ---\n" + skill + "\n--- end Skill ---\nUse only the tools made available for this task. Discover sources and schema before querying. Never request or reveal credentials, tokens, or continuation state. Validate SQL before executing it; use bound parameters for untrusted values. Do not use write SQL. Do not infer write permission from source metadata. Do not repeat an identical metadata or SQL action. When a query result has a result_id, use fetch_next_batch to continue; do not re-execute the query. State partial results honestly and give a final answer as soon as the available evidence answers the question. " + extra, nil
+}
+
+func loadSkill(repoRoot string) (string, string, error) {
+	data, err := os.ReadFile(filepath.Join(repoRoot, "skills", "data-fabric-query", "SKILL.md"))
+	if err != nil {
+		return "", "", err
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return "", "", errors.New("skill is empty")
+	}
+	digest := sha256.Sum256(data)
+	return string(data), hex.EncodeToString(digest[:]), nil
 }
 
 func allowedTool(name string) bool {
