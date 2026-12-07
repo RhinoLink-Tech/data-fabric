@@ -38,7 +38,8 @@ class ReleaseStatusDocumentationTests(unittest.TestCase):
         roadmap = (ROOT / "docs/roadmap.md").read_text(encoding="utf-8")
         self.assertIn("v2.1.0-preview.3", roadmap)
         self.assertIn("#442 closed on 2026-12-02", roadmap)
-        self.assertIn("#446 remains open", roadmap)
+        self.assertIn("#446", roadmap)
+        self.assertNotIn("#446 remains open", roadmap)
         self.assertIn("#458", roadmap)
 
     def test_chinese_docs_separate_closed_release_from_adoption_evidence(self):
