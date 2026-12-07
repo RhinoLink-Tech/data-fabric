@@ -69,6 +69,7 @@ type report struct {
 	CorpusID      string       `json:"corpus_id"`
 	CorpusVersion string       `json:"corpus_version"`
 	Model         string       `json:"model"`
+	ProviderMode  string       `json:"provider_mode"`
 	Arm           string       `json:"arm"`
 	Results       []taskResult `json:"results"`
 	Usage         usage        `json:"usage"`
@@ -121,7 +122,7 @@ func main() {
 	options.RepoRoot, options.NoPull, options.DirectContainerNetworking, options.Output = root, true, true, os.Stderr
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 	defer cancel()
-	result := report{CorpusID: corpus.CorpusID, CorpusVersion: corpus.CorpusVersion, Model: model, Arm: "native-mcp"}
+	result := report{CorpusID: corpus.CorpusID, CorpusVersion: corpus.CorpusVersion, Model: model, ProviderMode: "non-thinking", Arm: "native-mcp"}
 	err = reference.Run(ctx, options, func(ctx context.Context, env *reference.Environment) error {
 		warehouseActive := false
 		defer func() {
@@ -462,7 +463,7 @@ func deepSeekChat(ctx context.Context, key, model string, messages []map[string]
 	maxTokens := 512
 	var payload []byte
 	for {
-		payload, _ = json.Marshal(map[string]any{"model": model, "messages": messages, "tools": tools, "tool_choice": "auto", "max_tokens": maxTokens})
+		payload, _ = json.Marshal(map[string]any{"model": model, "messages": messages, "tools": tools, "tool_choice": "auto", "max_tokens": maxTokens, "thinking": map[string]string{"type": "disabled"}})
 		// UTF-8 bytes are a conservative upper bound for provider input tokens;
 		// reserving both the serialized body and max_tokens prevents an over-cap
 		// request even when the provider has no preflight token estimator.

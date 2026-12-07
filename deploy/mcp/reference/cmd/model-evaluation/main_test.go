@@ -101,3 +101,13 @@ func TestToolDefinitionsForExecuteHidesDuplicateValidator(t *testing.T) {
 		t.Fatal("execute bridge must own its immediate validation call")
 	}
 }
+
+func TestReportPinsNonThinkingProviderMode(t *testing.T) {
+	value, err := json.Marshal(report{ProviderMode: "non-thinking"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(value), `"provider_mode":"non-thinking"`) {
+		t.Fatalf("evaluation report lost its provider mode: %s", value)
+	}
+}
