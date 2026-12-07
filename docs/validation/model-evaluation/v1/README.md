@@ -143,11 +143,17 @@ per-task evidence. It never copies terminal answers, prompts, SQL, tool
 arguments, database URLs, hosts, IPs, credentials, or arbitrary record fields.
 
 The builder intentionally marks an arm as incomplete when it lacks a frozen
-identity field or does not cover all corpus tasks. A partial baseline can still
-be handed to an approved reviewer for its shared tasks, but the bundle will set
-`ready_for_full_independent_comparison` to `false`; do not treat that output as
-a complete #456 comparison. The tool is offline and neither scores a task nor
-contacts a model, provider, gateway, database, or registry.
+identity field or does not cover all corpus tasks. It also compares the two
+arms' recorded corpus, model, provider mode, Skill digest, limits, and every
+shared task's fixture-profile commitment. The bundle records matching,
+mismatched, and missing field *names* without copying their raw evidence. A
+partial baseline can still be handed to an approved reviewer for its shared
+tasks, but the bundle will set `ready_for_full_independent_comparison` to
+`false`; do not treat that output as a complete #456 comparison. Even a `true`
+value means only that the mechanically recorded inputs match: independent human
+scoring, stop-rule review, and the continue/change/stop decision are still
+required. The tool is offline and neither scores a task nor contacts a model,
+provider, gateway, database, or registry.
 
 ## Reporting boundary
 

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import tempfile
@@ -7,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from build_model_evaluation_review_bundle import (
+    BUNDLE_FILES,
     DEFAULT_CORPUS,
     DEFAULT_WORKSHEET,
     ReviewBundleError,
@@ -53,6 +55,33 @@ class ModelEvaluationReviewBundleTests(unittest.TestCase):
             "results": [{"id": "M01", "output": "password=do-not-copy"}],
         }
 
+    def _complete_record(self, arm: str, model: str = "approved-model", fixture_prefix: str = "shared") -> dict:
+        corpus = json.loads(DEFAULT_CORPUS.read_text(encoding="utf-8"))
+        return {
+            "arm": arm,
+            "corpus_id": corpus["corpus_id"],
+            "corpus_version": corpus["corpus_version"],
+            "model": model,
+            "provider_mode": "bounded",
+            "skill_sha256": "b" * 64,
+            "max_provider_tokens": 50000,
+            "max_tool_calls": 12,
+            "max_turns": 12,
+            "results": [
+                {
+                    "id": task["id"],
+                    "final_answer": f"private-{task['id']}",
+                    "fixture_profile": f"{fixture_prefix}-{task['id']}",
+                    "tool_calls": [],
+                    "gateway_tool_calls": [],
+                    "prompt_tokens": 1,
+                    "completion_tokens": 1,
+                    "elapsed_millis": 1,
+                }
+                for task in corpus["tasks"]
+            ],
+        }
+
     def test_bundle_is_redacted_and_reports_incomplete_comparison(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -75,6 +104,7 @@ class ModelEvaluationReviewBundleTests(unittest.TestCase):
             self.assertFalse(bundle["comparison"]["candidate_covers_frozen_corpus"])
             self.assertFalse(bundle["comparison"]["baseline_covers_frozen_corpus"])
             self.assertIn("model", bundle["arms"][1]["missing_comparability_fields"])
+            self.assertIn("model", bundle["comparison"]["missing_identity_fields"])
             self.assertEqual(verified["schema_version"], 1)
             rendered = "\n".join(path.read_text(encoding="utf-8") for path in output.iterdir() if path.is_file())
             for forbidden in (
@@ -89,6 +119,72 @@ class ModelEvaluationReviewBundleTests(unittest.TestCase):
                 self.assertNotIn(forbidden, rendered)
             self.assertIn("raw_result_sha256", rendered)
             self.assertEqual((output / "review-bundle.json").stat().st_mode & 0o777, 0o600)
+
+    def test_complete_matching_records_are_mechanically_comparable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            candidate = root / "candidate.json"
+            baseline = root / "baseline.json"
+            self._write_json(candidate, self._complete_record("native-mcp"))
+            self._write_json(baseline, self._complete_record("existing-python-client"))
+            bundle = build_review_bundle(
+                candidate_record=candidate,
+                baseline_record=baseline,
+                output_dir=root / "bundle",
+                corpus_path=DEFAULT_CORPUS,
+                worksheet_path=DEFAULT_WORKSHEET,
+            )
+            self.assertTrue(bundle["comparison"]["ready_for_full_independent_comparison"])
+            self.assertIn("model", bundle["comparison"]["matching_identity_fields"])
+            self.assertIn("fixture_profile_sha256:M01", bundle["comparison"]["matching_identity_fields"])
+            self.assertTrue(verify_review_bundle(root / "bundle")["comparison"]["ready_for_full_independent_comparison"])
+
+    def test_complete_record_identity_mismatch_is_not_comparable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            candidate = root / "candidate.json"
+            baseline = root / "baseline.json"
+            self._write_json(candidate, self._complete_record("native-mcp"))
+            self._write_json(baseline, self._complete_record("existing-python-client", model="other-model", fixture_prefix="other"))
+            bundle = build_review_bundle(
+                candidate_record=candidate,
+                baseline_record=baseline,
+                output_dir=root / "bundle",
+                corpus_path=DEFAULT_CORPUS,
+                worksheet_path=DEFAULT_WORKSHEET,
+            )
+            self.assertFalse(bundle["comparison"]["ready_for_full_independent_comparison"])
+            self.assertIn("model", bundle["comparison"]["mismatched_identity_fields"])
+            self.assertIn("fixture_profile_sha256:M01", bundle["comparison"]["mismatched_identity_fields"])
+
+    def test_verifier_rejects_forged_comparison_even_with_recomputed_checksums(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            candidate = root / "candidate.json"
+            baseline = root / "baseline.json"
+            output = root / "bundle"
+            self._write_json(candidate, self._complete_record("native-mcp"))
+            self._write_json(baseline, self._complete_record("existing-python-client", model="other-model"))
+            build_review_bundle(
+                candidate_record=candidate,
+                baseline_record=baseline,
+                output_dir=output,
+                corpus_path=DEFAULT_CORPUS,
+                worksheet_path=DEFAULT_WORKSHEET,
+            )
+            bundle_path = output / "review-bundle.json"
+            bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+            bundle["comparison"]["ready_for_full_independent_comparison"] = True
+            bundle_path.write_text(json.dumps(bundle, sort_keys=True), encoding="utf-8")
+            (output / "SHA256SUMS").write_text(
+                "".join(
+                    f"{hashlib.sha256((output / name).read_bytes()).hexdigest()}  {name}\n"
+                    for name in BUNDLE_FILES
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ReviewBundleError, "does not match recorded evidence"):
+                verify_review_bundle(output)
 
     def test_verifier_rejects_tampered_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
