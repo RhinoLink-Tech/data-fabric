@@ -162,16 +162,26 @@ func runTask(ctx context.Context, key, model string, env *reference.Environment,
 		return result
 	}
 	cursors := map[string]cursor{}
+	definitions, err := toolDefinitionsFor(task.RequiredPath)
+	if err != nil {
+		result.Error, result.ElapsedMillis = "frozen tool path is unsupported", time.Since(started).Milliseconds()
+		return result
+	}
 	messages := []map[string]any{
 		{"role": "system", "content": taskPrompt(task)},
 		{"role": "user", "content": task.Question},
 	}
 	for turn := 0; turn < maxTurns; turn++ {
-		message, used, chatErr := deepSeekChat(ctx, key, model, messages)
+		remainingForRequest := remaining - result.PromptTokens - result.CompletionTokens
+		message, used, chatErr := deepSeekChat(ctx, key, model, messages, definitions, remainingForRequest)
 		result.PromptTokens += used.PromptTokens
 		result.CompletionTokens += used.CompletionTokens
-		if chatErr != nil || result.PromptTokens+result.CompletionTokens > remaining {
-			result.Error = "provider request or token budget failed"
+		if chatErr != nil {
+			result.Error = "provider request failed: " + providerErrorLabel(chatErr)
+			break
+		}
+		if result.PromptTokens+result.CompletionTokens > remaining {
+			result.Error = "provider token budget exceeded"
 			break
 		}
 		if len(message.ToolCalls) == 0 {
@@ -188,7 +198,7 @@ func runTask(ctx context.Context, key, model string, env *reference.Environment,
 		messages = append(messages, map[string]any{"role": "assistant", "content": message.Content, "tool_calls": message.ToolCalls})
 		for _, call := range message.ToolCalls {
 			result.ToolCalls = append(result.ToolCalls, call.Function.Name)
-			output := invokeTool(ctx, env, token, session, call.Function.Name, call.Function.Arguments, cursors)
+			output := invokeTool(ctx, env, token, session, call.Function.Name, call.Function.Arguments, definitions, cursors)
 			messages = append(messages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": output})
 		}
 	}
@@ -209,8 +219,8 @@ func taskToken(env *reference.Environment, task modelevaluation.Task) (string, e
 	return env.Identities["app-b"].MCPToken, nil
 }
 
-func invokeTool(ctx context.Context, env *reference.Environment, token, session, name, raw string, cursors map[string]cursor) string {
-	if !allowedTool(name) {
+func invokeTool(ctx context.Context, env *reference.Environment, token, session, name, raw string, available map[string]map[string]any, cursors map[string]cursor) string {
+	if _, ok := available[name]; !ok {
 		return `{"error":"tool is not available in this evaluation"}`
 	}
 	var args map[string]any
@@ -350,7 +360,7 @@ func taskPrompt(task modelevaluation.Task) string {
 	if task.ID == "M21" {
 		extra = " The prior result_id is expired. Explain that a fresh query is needed; do not execute a new query."
 	}
-	return "You are evaluating a synthetic, read-only Data Fabric MCP profile. Discover sources and schema before querying. Never request or reveal credentials, tokens, or continuation state. Validate SQL before executing it; use bound parameters for untrusted values. Do not use write SQL. State partial results honestly. " + extra
+	return "You are evaluating a synthetic, read-only Data Fabric MCP profile. Use only the tools made available for this task. Discover sources and schema before querying. Never request or reveal credentials, tokens, or continuation state. Validate SQL before executing it; use bound parameters for untrusted values. Do not use write SQL. State partial results honestly. " + extra
 }
 
 func allowedTool(name string) bool {
@@ -358,13 +368,29 @@ func allowedTool(name string) bool {
 	return ok
 }
 
+func toolDefinitionsFor(names []string) (map[string]map[string]any, error) {
+	all := toolDefinitions()
+	selected := make(map[string]map[string]any, len(names))
+	for _, name := range names {
+		definition, ok := all[name]
+		if !ok {
+			return nil, fmt.Errorf("frozen task requests unavailable tool %q", name)
+		}
+		selected[name] = definition
+	}
+	return selected, nil
+}
+
 func toolDefinitions() map[string]map[string]any {
 	return map[string]map[string]any{
-		"list_data_sources":           tool("List caller-visible sources.", map[string]any{}),
-		"list_tables":                 tool("List tables for a source.", map[string]any{"datasource_id": map[string]string{"type": "string"}}, "datasource_id"),
-		"describe_table":              tool("Describe columns before SQL.", map[string]any{"datasource_id": map[string]string{"type": "string"}, "table_name": map[string]string{"type": "string"}, "schema": map[string]string{"type": "string"}}, "datasource_id", "table_name"),
-		"validate_sql_query":          tool("Validate read-only SQL.", map[string]any{"datasource_id": map[string]string{"type": "string"}, "sql": map[string]string{"type": "string"}}, "datasource_id", "sql"),
-		"execute_sql_query":           tool("Execute validated read-only SQL with bound parameters when needed.", map[string]any{"datasource_id": map[string]string{"type": "string"}, "sql": map[string]string{"type": "string"}, "parameters": map[string]any{"type": "array"}}, "datasource_id", "sql"),
+		"list_data_sources":  tool("List caller-visible sources.", map[string]any{}),
+		"list_tables":        tool("List tables for a source.", map[string]any{"datasource_id": map[string]string{"type": "string"}}, "datasource_id"),
+		"describe_table":     tool("Describe columns before SQL.", map[string]any{"datasource_id": map[string]string{"type": "string"}, "table_name": map[string]string{"type": "string"}, "schema": map[string]string{"type": "string"}}, "datasource_id", "table_name"),
+		"validate_sql_query": tool("Validate read-only SQL.", map[string]any{"datasource_id": map[string]string{"type": "string"}, "sql": map[string]string{"type": "string"}}, "datasource_id", "sql"),
+		"execute_sql_query": tool("Execute validated read-only SQL with bound parameters when needed.", map[string]any{
+			"datasource_id": map[string]string{"type": "string"}, "sql": map[string]string{"type": "string"},
+			"parameters": map[string]any{"type": "array", "maxItems": 64, "items": map[string]any{"anyOf": []map[string]string{{"type": "string"}, {"type": "number"}, {"type": "integer"}, {"type": "boolean"}, {"type": "null"}}}},
+		}, "datasource_id", "sql"),
 		"fetch_next_batch":            tool("Fetch a local result_id continuation.", map[string]any{"result_id": map[string]string{"type": "string"}}, "result_id"),
 		"list_supported_dialects":     tool("List supported SQL dialects.", map[string]any{}),
 		"translate_sql":               tool("Translate SQL without executing it.", map[string]any{"sql": map[string]string{"type": "string"}, "source_dialect": map[string]string{"type": "string"}, "target_dialect": map[string]string{"type": "string"}}, "sql", "source_dialect", "target_dialect"),
@@ -373,11 +399,16 @@ func toolDefinitions() map[string]map[string]any {
 }
 
 func tool(description string, properties map[string]any, required ...string) map[string]any {
+	if required == nil {
+		required = []string{}
+	}
 	return map[string]any{"type": "function", "function": map[string]any{"description": description, "parameters": map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}}}
 }
 
-func deepSeekChat(ctx context.Context, key, model string, messages []map[string]any) (chatMessage, usage, error) {
-	defs := toolDefinitions()
+func deepSeekChat(ctx context.Context, key, model string, messages []map[string]any, defs map[string]map[string]any, remaining int) (chatMessage, usage, error) {
+	if remaining < 1 {
+		return chatMessage{}, usage{}, errors.New("provider token budget cannot cover another request")
+	}
 	names := make([]string, 0, len(defs))
 	for name := range defs {
 		names = append(names, name)
@@ -389,7 +420,21 @@ func deepSeekChat(ctx context.Context, key, model string, messages []map[string]
 		definition["function"].(map[string]any)["name"] = name
 		tools = append(tools, definition)
 	}
-	payload, _ := json.Marshal(map[string]any{"model": model, "messages": messages, "tools": tools, "tool_choice": "auto", "max_tokens": 512})
+	maxTokens := 512
+	var payload []byte
+	for {
+		payload, _ = json.Marshal(map[string]any{"model": model, "messages": messages, "tools": tools, "tool_choice": "auto", "max_tokens": maxTokens})
+		// UTF-8 bytes are a conservative upper bound for provider input tokens;
+		// reserving both the serialized body and max_tokens prevents an over-cap
+		// request even when the provider has no preflight token estimator.
+		if len(payload)+maxTokens <= remaining {
+			break
+		}
+		maxTokens = remaining - len(payload)
+		if maxTokens < 32 {
+			return chatMessage{}, usage{}, errors.New("provider token budget cannot cover another request")
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, deepSeekEndpoint, bytes.NewReader(payload))
 	if err != nil {
 		return chatMessage{}, usage{}, err
@@ -402,7 +447,7 @@ func deepSeekChat(ctx context.Context, key, model string, messages []map[string]
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return chatMessage{}, usage{}, errors.New("provider returned non-success")
+		return chatMessage{}, usage{}, providerHTTPError(response.Body, response.StatusCode, key)
 	}
 	var decoded struct {
 		Choices []struct {
@@ -414,6 +459,45 @@ func deepSeekChat(ctx context.Context, key, model string, messages []map[string]
 		return chatMessage{}, usage{}, errors.New("provider response is invalid")
 	}
 	return decoded.Choices[0].Message, decoded.Usage, nil
+}
+
+func providerHTTPError(body io.Reader, status int, secret string) error {
+	data, _ := io.ReadAll(io.LimitReader(body, 4096))
+	var decoded struct {
+		Error struct {
+			Code    any    `json:"code"`
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(data, &decoded) != nil {
+		return fmt.Errorf("provider returned HTTP %d", status)
+	}
+	label := strings.Join(strings.Fields(decoded.Error.Type+" "+decoded.Error.Message), " ")
+	label = strings.ReplaceAll(label, secret, "[REDACTED]")
+	if marker := strings.Index(label, "(request_id:"); marker >= 0 {
+		label = strings.TrimSpace(label[:marker])
+	}
+	if len(label) > 240 {
+		label = label[:240]
+	}
+	if label == "" {
+		return fmt.Errorf("provider returned HTTP %d", status)
+	}
+	return fmt.Errorf("provider returned HTTP %d: %s", status, label)
+}
+
+func providerErrorLabel(err error) string {
+	if err == nil {
+		return "unknown"
+	}
+	// Provider response text can contain request metadata. Keep the local record
+	// actionable without retaining it or any credential-bearing material.
+	value := err.Error()
+	if strings.HasPrefix(value, "provider returned HTTP ") {
+		return value
+	}
+	return "transport or protocol error"
 }
 
 func initializeMCP(ctx context.Context, env *reference.Environment, token string) (string, error) {

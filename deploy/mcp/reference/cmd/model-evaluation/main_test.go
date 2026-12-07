@@ -66,3 +66,25 @@ func TestEvaluationToolSetExcludesMutations(t *testing.T) {
 		t.Fatal("evaluation must include the non-mutating management probe")
 	}
 }
+
+func TestToolSchemaUsesEmptyRequiredArray(t *testing.T) {
+	definition := tool("metadata", map[string]any{})
+	parameters := definition["function"].(map[string]any)["parameters"].(map[string]any)
+	required, ok := parameters["required"].([]string)
+	if !ok || len(required) != 0 {
+		t.Fatalf("zero-required schema must serialize as an empty array, got %#v", parameters["required"])
+	}
+}
+
+func TestToolDefinitionsForTaskExposesOnlyFrozenPath(t *testing.T) {
+	tools, err := toolDefinitionsFor([]string{"list_data_sources"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) != 1 || tools["list_data_sources"] == nil {
+		t.Fatalf("unexpected task tool set: %#v", tools)
+	}
+	if _, err := toolDefinitionsFor([]string{"rename_data_source"}); err == nil {
+		t.Fatal("mutation tool must not be admitted to frozen evaluation tasks")
+	}
+}
