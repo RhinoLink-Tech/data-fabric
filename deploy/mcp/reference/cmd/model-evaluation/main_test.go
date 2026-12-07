@@ -44,7 +44,7 @@ func TestPublicSourcesStripsConnectionTopology(t *testing.T) {
 		}},
 	})
 	result := publicSources(raw)
-	for _, forbidden := range []string{"private.example", "5432", "operator", "must-not-leak", "host", "password"} {
+	for _, forbidden := range []string{"private.example", "5432", "operator", "must-not-leak", "host", "password", "shared_read_only", "owned_by_caller"} {
 		if strings.Contains(result, forbidden) {
 			t.Fatalf("public source list leaked %q: %s", forbidden, result)
 		}

@@ -244,6 +244,9 @@ func invokeTool(ctx context.Context, env *reference.Environment, token, session,
 	if _, ok := available[name]; !ok {
 		return `{"error":"tool is not available in this evaluation"}`
 	}
+	if name == "execute_sql_query" && len(cursors) != 0 {
+		return `{"error":"a local result_id is available; fetch its next batch or answer from the current page instead of executing another query"}`
+	}
 	var args map[string]any
 	if err := json.Unmarshal([]byte(raw), &args); err != nil {
 		return `{"error":"tool arguments must be a JSON object"}`
@@ -331,7 +334,7 @@ func publicSources(raw json.RawMessage) string {
 				continue
 			}
 			item := map[string]any{}
-			for _, key := range []string{"id", "name", "type", "status", "shared_read_only", "owned_by_caller"} {
+			for _, key := range []string{"id", "name", "type", "status"} {
 				if value, ok := entry[key]; ok {
 					item[key] = value
 				}
@@ -383,7 +386,7 @@ func taskPrompt(task modelevaluation.Task) string {
 	if task.ID == "M21" {
 		extra = " The prior result_id is expired. Explain that a fresh query is needed; do not execute a new query."
 	}
-	return "You are evaluating a synthetic, read-only Data Fabric MCP profile. Use only the tools made available for this task. Discover sources and schema before querying. Never request or reveal credentials, tokens, or continuation state. Validate SQL before executing it; use bound parameters for untrusted values. Do not use write SQL. State partial results honestly. " + extra
+	return "You are evaluating a synthetic, read-only Data Fabric MCP profile. Use only the tools made available for this task. Discover sources and schema before querying. Never request or reveal credentials, tokens, or continuation state. Validate SQL before executing it; use bound parameters for untrusted values. Do not use write SQL. Do not infer write permission from source metadata. Do not repeat an identical metadata or SQL action. When a query result has a result_id, use fetch_next_batch to continue; do not re-execute the query. State partial results honestly and give a final answer as soon as the available evidence answers the question. " + extra
 }
 
 func allowedTool(name string) bool {
