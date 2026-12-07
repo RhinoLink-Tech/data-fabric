@@ -121,6 +121,34 @@ change the corpus, model, Skill, gateway image, fixture, policy, or budget while
 scoring. If any of those identities differs between arms, classify the comparison
 as `not comparable` rather than normalizing the result after the fact.
 
+### Build a redacted reviewer handoff bundle
+
+An approved maintainer can turn two private JSON run records into a portable,
+redacted reviewer handoff directory without copying the records themselves:
+
+```sh
+python3 scripts/validation/build_model_evaluation_review_bundle.py build \
+  --candidate-record /approved/private/candidate.json \
+  --baseline-record /approved/private/baseline.json \
+  --output /approved/private/review-bundle
+python3 scripts/validation/build_model_evaluation_review_bundle.py verify \
+  --output /approved/private/review-bundle
+```
+
+The builder creates a mode-`0700` directory containing the frozen public
+corpus, the worksheet, a checksum manifest, and `review-bundle.json`. The JSON
+uses a strict allowlist: it records only safe run identity fields, task IDs,
+numeric measurements, tool-call counts, and SHA-256 commitments to the raw
+per-task evidence. It never copies terminal answers, prompts, SQL, tool
+arguments, database URLs, hosts, IPs, credentials, or arbitrary record fields.
+
+The builder intentionally marks an arm as incomplete when it lacks a frozen
+identity field or does not cover all corpus tasks. A partial baseline can still
+be handed to an approved reviewer for its shared tasks, but the bundle will set
+`ready_for_full_independent_comparison` to `false`; do not treat that output as
+a complete #456 comparison. The tool is offline and neither scores a task nor
+contacts a model, provider, gateway, database, or registry.
+
 ## Reporting boundary
 
 Publish only an aggregate, redacted result linked to #456 and #439: task counts
