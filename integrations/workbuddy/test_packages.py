@@ -29,7 +29,7 @@ class PackageTest(unittest.TestCase):
         self.assert_no_placeholder_labels("probing and demonstration are ordinary words")
 
     def test_marketplace_skill_version_is_current_release(self):
-        self.assertEqual(MARKET_METADATA["version"], "1.2.9")
+        self.assertEqual(MARKET_METADATA["version"], "1.3.0")
         self.assertLessEqual(len(MARKET_METADATA["display_name_en"]), 60)
 
     def test_marketplace_rejects_an_overlong_english_display_name(self):
