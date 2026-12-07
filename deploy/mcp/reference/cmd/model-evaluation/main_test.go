@@ -88,3 +88,16 @@ func TestToolDefinitionsForTaskExposesOnlyFrozenPath(t *testing.T) {
 		t.Fatal("mutation tool must not be admitted to frozen evaluation tasks")
 	}
 }
+
+func TestToolDefinitionsForExecuteHidesDuplicateValidator(t *testing.T) {
+	tools, err := toolDefinitionsFor([]string{"list_data_sources", "validate_sql_query", "execute_sql_query"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tools["execute_sql_query"] == nil || tools["list_data_sources"] == nil {
+		t.Fatalf("missing required model-facing tools: %#v", tools)
+	}
+	if tools["validate_sql_query"] != nil {
+		t.Fatal("execute bridge must own its immediate validation call")
+	}
+}

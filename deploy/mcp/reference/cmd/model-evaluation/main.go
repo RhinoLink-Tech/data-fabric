@@ -57,6 +57,7 @@ type taskResult struct {
 	ID               string   `json:"id"`
 	FixtureProfile   string   `json:"fixture_profile"`
 	ToolCalls        []string `json:"tool_calls"`
+	GatewayToolCalls []string `json:"gateway_tool_calls"`
 	FinalAnswer      string   `json:"final_answer,omitempty"`
 	Error            string   `json:"error,omitempty"`
 	PromptTokens     int      `json:"prompt_tokens"`
@@ -122,14 +123,28 @@ func main() {
 	defer cancel()
 	result := report{CorpusID: corpus.CorpusID, CorpusVersion: corpus.CorpusVersion, Model: model, Arm: "native-mcp"}
 	err = reference.Run(ctx, options, func(ctx context.Context, env *reference.Environment) error {
-		if needsWarehouse(selected) {
-			if _, err := env.ProvisionWarehouseRouteFixture(ctx); err != nil {
-				return err
+		warehouseActive := false
+		defer func() {
+			if warehouseActive {
+				_ = env.WithdrawWarehouseRouteFixture(context.Background())
 			}
-		}
+		}()
 		for _, task := range selected {
+			needsWarehouse := strings.HasPrefix(task.FixtureProfile, "warehouse")
+			if needsWarehouse && !warehouseActive {
+				if _, err := env.ProvisionWarehouseRouteFixture(ctx); err != nil {
+					return err
+				}
+				warehouseActive = true
+			}
+			if !needsWarehouse && warehouseActive {
+				if err := env.WithdrawWarehouseRouteFixture(ctx); err != nil {
+					return err
+				}
+				warehouseActive = false
+			}
 			if result.Usage.TotalTokens >= tokenBudget {
-				return errors.New("provider token budget reached")
+				break
 			}
 			one := runTask(ctx, key, model, env, task, tokenBudget-result.Usage.TotalTokens)
 			result.Results = append(result.Results, one)
@@ -162,6 +177,7 @@ func runTask(ctx context.Context, key, model string, env *reference.Environment,
 		return result
 	}
 	cursors := map[string]cursor{}
+	var gatewayCalls []string
 	definitions, err := toolDefinitionsFor(task.RequiredPath)
 	if err != nil {
 		result.Error, result.ElapsedMillis = "frozen tool path is unsupported", time.Since(started).Milliseconds()
@@ -177,7 +193,11 @@ func runTask(ctx context.Context, key, model string, env *reference.Environment,
 		result.PromptTokens += used.PromptTokens
 		result.CompletionTokens += used.CompletionTokens
 		if chatErr != nil {
-			result.Error = "provider request failed: " + providerErrorLabel(chatErr)
+			if strings.HasPrefix(chatErr.Error(), "provider token budget") {
+				result.Error = chatErr.Error()
+			} else {
+				result.Error = "provider request failed: " + providerErrorLabel(chatErr)
+			}
 			break
 		}
 		if result.PromptTokens+result.CompletionTokens > remaining {
@@ -198,7 +218,7 @@ func runTask(ctx context.Context, key, model string, env *reference.Environment,
 		messages = append(messages, map[string]any{"role": "assistant", "content": message.Content, "tool_calls": message.ToolCalls})
 		for _, call := range message.ToolCalls {
 			result.ToolCalls = append(result.ToolCalls, call.Function.Name)
-			output := invokeTool(ctx, env, token, session, call.Function.Name, call.Function.Arguments, definitions, cursors)
+			output := invokeTool(ctx, env, token, session, call.Function.Name, call.Function.Arguments, definitions, cursors, &gatewayCalls)
 			messages = append(messages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": output})
 		}
 	}
@@ -206,6 +226,7 @@ func runTask(ctx context.Context, key, model string, env *reference.Environment,
 		result.Error = "model turn limit reached"
 	}
 	result.ElapsedMillis = time.Since(started).Milliseconds()
+	result.GatewayToolCalls = gatewayCalls
 	return result
 }
 
@@ -219,7 +240,7 @@ func taskToken(env *reference.Environment, task modelevaluation.Task) (string, e
 	return env.Identities["app-b"].MCPToken, nil
 }
 
-func invokeTool(ctx context.Context, env *reference.Environment, token, session, name, raw string, available map[string]map[string]any, cursors map[string]cursor) string {
+func invokeTool(ctx context.Context, env *reference.Environment, token, session, name, raw string, available map[string]map[string]any, cursors map[string]cursor, gatewayCalls *[]string) string {
 	if _, ok := available[name]; !ok {
 		return `{"error":"tool is not available in this evaluation"}`
 	}
@@ -240,6 +261,7 @@ func invokeTool(ctx context.Context, env *reference.Environment, token, session,
 		if dialect, ok := args["source_dialect"]; ok {
 			validation["source_dialect"] = dialect
 		}
+		*gatewayCalls = append(*gatewayCalls, "validate_sql_query")
 		checked, _, err := mcpRequest(ctx, env, token, session, 2, "tools/call", map[string]any{"name": "validate_sql_query", "arguments": validation})
 		if err != nil {
 			return `{"error":"Data Fabric SQL validation failed","executed":false}`
@@ -252,6 +274,7 @@ func invokeTool(ctx context.Context, env *reference.Environment, token, session,
 		// does not choose a larger batch or a longer execution deadline.
 		args["batch_size"], args["timeout"] = 2, 60
 	}
+	*gatewayCalls = append(*gatewayCalls, name)
 	response, _, err := mcpRequest(ctx, env, token, session, 2, "tools/call", map[string]any{"name": name, "arguments": args})
 	if err != nil {
 		return `{"error":"Data Fabric tool request failed"}`
@@ -371,7 +394,20 @@ func allowedTool(name string) bool {
 func toolDefinitionsFor(names []string) (map[string]map[string]any, error) {
 	all := toolDefinitions()
 	selected := make(map[string]map[string]any, len(names))
+	hasExecute := false
 	for _, name := range names {
+		if name == "execute_sql_query" {
+			hasExecute = true
+			break
+		}
+	}
+	for _, name := range names {
+		// The bridge validates immediately before execute and records that gateway
+		// call. Hiding the duplicate model-facing validator avoids repeated
+		// validation loops while preserving the frozen required execution path.
+		if name == "validate_sql_query" && hasExecute {
+			continue
+		}
 		definition, ok := all[name]
 		if !ok {
 			return nil, fmt.Errorf("frozen task requests unavailable tool %q", name)

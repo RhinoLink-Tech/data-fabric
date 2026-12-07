@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -23,22 +25,25 @@ func (env *Environment) ProvisionWarehouseRouteFixture(ctx context.Context) (Sou
 	if source, exists := env.Sources[warehouseRouteSourceKey]; exists {
 		return source, nil
 	}
-	fixtureRoot := filepath.Join(env.stack.root, "examples", "warehouse-batch-route")
-	schema, err := os.ReadFile(filepath.Join(fixtureRoot, "schema.sql"))
-	if err != nil {
-		return Source{}, fmt.Errorf("read warehouse schema fixture: %w", err)
-	}
-	seed, err := os.ReadFile(filepath.Join(fixtureRoot, "seed.sql"))
-	if err != nil {
-		return Source{}, fmt.Errorf("read warehouse seed fixture: %w", err)
-	}
-	input := append(append(bytes.Clone(schema), '\n'), seed...)
-	// The source uses the fixture's least-privilege reader, never the bootstrap
-	// PostgreSQL owner. These two grants are fixed with the two fixture tables.
-	input = append(input, []byte("\nGRANT SELECT ON public.pallet_tasks, public.tray_records TO sample_reader;\n")...)
-	if _, err := env.stack.composeWithStdin(ctx, bytes.NewReader(input), "exec", "-T", "sample-postgres",
-		"psql", "-X", "-q", "-U", "postgres", "-d", "sample", "-v", "ON_ERROR_STOP=1"); err != nil {
-		return Source{}, fmt.Errorf("load synthetic warehouse fixture: %w", err)
+	if !env.warehouseFixtureLoaded {
+		fixtureRoot := filepath.Join(env.stack.root, "examples", "warehouse-batch-route")
+		schema, err := os.ReadFile(filepath.Join(fixtureRoot, "schema.sql"))
+		if err != nil {
+			return Source{}, fmt.Errorf("read warehouse schema fixture: %w", err)
+		}
+		seed, err := os.ReadFile(filepath.Join(fixtureRoot, "seed.sql"))
+		if err != nil {
+			return Source{}, fmt.Errorf("read warehouse seed fixture: %w", err)
+		}
+		input := append(append(bytes.Clone(schema), '\n'), seed...)
+		// The source uses the fixture's least-privilege reader, never the bootstrap
+		// PostgreSQL owner. These two grants are fixed with the two fixture tables.
+		input = append(input, []byte("\nGRANT SELECT ON public.pallet_tasks, public.tray_records TO sample_reader;\n")...)
+		if _, err := env.stack.composeWithStdin(ctx, bytes.NewReader(input), "exec", "-T", "sample-postgres",
+			"psql", "-X", "-q", "-U", "postgres", "-d", "sample", "-v", "ON_ERROR_STOP=1"); err != nil {
+			return Source{}, fmt.Errorf("load synthetic warehouse fixture: %w", err)
+		}
+		env.warehouseFixtureLoaded = true
 	}
 	var created sourceRecord
 	body := map[string]any{
@@ -64,4 +69,26 @@ func (env *Environment) ProvisionWarehouseRouteFixture(ctx context.Context) (Sou
 		return Source{}, fmt.Errorf("publish synthetic warehouse policy: %w", err)
 	}
 	return source, nil
+}
+
+// WithdrawWarehouseRouteFixture removes only the source registered by
+// ProvisionWarehouseRouteFixture from this disposable run. It deliberately
+// leaves the fixed synthetic tables in the disposable database so a later
+// warehouse task can re-register the same closed scope without reapplying SQL.
+func (env *Environment) WithdrawWarehouseRouteFixture(ctx context.Context) error {
+	if env == nil || env.stack == nil {
+		return fmt.Errorf("reference source fixture is unavailable")
+	}
+	source, exists := env.Sources[warehouseRouteSourceKey]
+	if !exists {
+		return nil
+	}
+	if err := env.rest(ctx, "app-a", http.MethodDelete, "/api/v1/datasources/"+url.PathEscape(source.ID), nil, http.StatusOK, nil); err != nil {
+		return fmt.Errorf("withdraw synthetic warehouse source: %w", err)
+	}
+	delete(env.Sources, warehouseRouteSourceKey)
+	if err := env.publishManagedPolicy(ctx); err != nil {
+		return fmt.Errorf("publish warehouse withdrawal policy: %w", err)
+	}
+	return nil
 }
