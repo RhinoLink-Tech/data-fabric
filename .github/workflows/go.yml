@@ -643,6 +643,11 @@ jobs:
       - name: Test contract result summary
         run: python -m unittest discover -s scripts/validation -p "test_summarize_driver_contracts.py"
 
+      - name: Test fixed-model evaluation assets and reviewer bundle
+        run: |
+          python scripts/validation/validate_model_evaluation_assets.py
+          python -m unittest discover -s scripts/validation -p "test_*model_evaluation*.py"
+
       - name: Run WorkBuddy onboarding UI regression tests
         run: |
           cmp internal/workbuddy/onboardingruntime/ui/onboarding.js integrations/workbuddy/onboarding-ui/onboarding.js
@@ -845,6 +850,11 @@ jobs:
 
       - name: Test contract result summary
         run: python -m unittest discover -s scripts/validation -p "test_summarize_driver_contracts.py"
+
+      - name: Test fixed-model evaluation assets and reviewer bundle
+        run: |
+          python scripts/validation/validate_model_evaluation_assets.py
+          python -m unittest discover -s scripts/validation -p "test_*model_evaluation*.py"
 
       - name: Check formatting
         env:
