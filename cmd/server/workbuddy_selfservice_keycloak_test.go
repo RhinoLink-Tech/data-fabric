@@ -6,8 +6,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -33,6 +35,22 @@ import (
 	"gorm.io/gorm"
 )
 
+// handlerRoundTripper keeps the optional Keycloak acceptance fully in-process
+// after the identity provider has issued its real test tokens. Some WSL hosts
+// cannot dial their own httptest loopback listener, while the SDK still needs
+// to exercise the Streamable HTTP protocol and strict tenant handler.
+type handlerRoundTripper struct {
+	handler http.Handler
+}
+
+func (roundTripper handlerRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	recorder := httptest.NewRecorder()
+	roundTripper.handler.ServeHTTP(recorder, request)
+	response := recorder.Result()
+	response.Request = request
+	return response, nil
+}
+
 // Optional isolated Keycloak integration; token and CA must be synthetic and
 // point to a disposable realm, never to the deployed service.
 func TestSelfServiceRealKeycloakMCPInitialize(t *testing.T) {
@@ -48,7 +66,23 @@ func TestSelfServiceRealKeycloakMCPInitialize(t *testing.T) {
 	if !pool.AppendCertsFromPEM(cert) {
 		t.Fatal("test CA invalid")
 	}
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
+	tlsConfig := &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	httpTransport := &http.Transport{TLSClientConfig: tlsConfig}
+	if bridgeAddress := os.Getenv("DF_SELF_SERVICE_TEST_ISSUER_ADDRESS"); bridgeAddress != "" {
+		if net.ParseIP(bridgeAddress) == nil {
+			t.Fatal("isolated issuer bridge address must be an IP address")
+		}
+		issuerURL, err := url.Parse(issuer)
+		if err != nil || issuerURL.Hostname() == "" {
+			t.Fatal("isolated issuer URL unavailable")
+		}
+		tlsConfig.ServerName = issuerURL.Hostname()
+		dialer := &net.Dialer{}
+		httpTransport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, net.JoinHostPort(bridgeAddress, "443"))
+		}
+	}
+	client := &http.Client{Transport: httpTransport}
 	verifier, err := security.NewOIDCTokenValidatorWithHTTPClient(context.Background(), security.OIDCTokenConfig{Issuer: issuer, Audience: "data-fabric-mcp", RequiredScopes: []string{"openid"}}, client)
 	if err != nil {
 		t.Fatal("test issuer validation unavailable")
@@ -75,12 +109,24 @@ func TestSelfServiceRealKeycloakMCPInitialize(t *testing.T) {
 	if err != nil || port < 1 {
 		t.Fatal("isolated PostgreSQL port unavailable")
 	}
-	policy, err := database.NewFixedIPEgressPolicy([]string{"127.0.0.1/32"}, []int{port})
+	host := os.Getenv("DF_SELF_SERVICE_TEST_SOURCE_HOST")
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	address := net.ParseIP(host)
+	if address == nil {
+		t.Fatal("isolated PostgreSQL host must be an IP address")
+	}
+	allowedCIDR := host + "/32"
+	if address.To4() == nil {
+		allowedCIDR = host + "/128"
+	}
+	policy, err := database.NewFixedIPEgressPolicy([]string{allowedCIDR}, []int{port})
 	if err != nil {
 		t.Fatal(err)
 	}
 	repo, _ := repository.NewDataSourceRepository(db, vault)
-	sample := &model.DataSource{Name: "Template", Type: model.DatabaseTypePostgreSQL, Status: model.DataSourceStatusActive, OwnerID: "operator", TenantID: "original", Config: model.DataSourceConfig{Host: "127.0.0.1", Port: port, Database: "synthetic_orders", Username: "demo_reader", Password: "synthetic-password"}}
+	sample := &model.DataSource{Name: "Template", Type: model.DatabaseTypePostgreSQL, Status: model.DataSourceStatusActive, OwnerID: "operator", TenantID: "original", Config: model.DataSourceConfig{Host: host, Port: port, Database: "synthetic_orders", Username: "demo_reader", Password: "synthetic-password"}}
 	if err = repo.Create(context.Background(), sample); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +154,7 @@ func TestSelfServiceRealKeycloakMCPInitialize(t *testing.T) {
 	}
 	runtime, err := onboardingruntime.New(context.Background(), onboardingruntime.Options{
 		Enabled: true, Origin: "https://gateway.example", MCPIssuer: issuer, AuditKey: strings.Repeat("k", 32),
-		CIDRs: []string{"127.0.0.1/32"}, Ports: []int{port}, DB: db, Vault: vault,
+		CIDRs: []string{allowedCIDR}, Ports: []int{port}, DB: db, Vault: vault,
 		Validator: database.NewHealthChecker(connPool), MCP: m, Fallback: http.NotFoundHandler(),
 		OAuth:    oauth2.Config{ClientID: "trial-client", RedirectURL: "https://gateway.example/onboarding/auth/callback", Scopes: []string{"openid"}, Endpoint: oauth2.Endpoint{AuthURL: issuer + "/protocol/openid-connect/auth", TokenURL: issuer + "/protocol/openid-connect/token"}},
 		Verifier: idVerifier, HTTPClient: client, Pool: connPool, Policy: policy,
@@ -136,9 +182,8 @@ func TestSelfServiceRealKeycloakMCPInitialize(t *testing.T) {
 	if err = db.Where("tenant_id <> ?", "original").First(&source).Error; err != nil {
 		t.Fatal("sample missing")
 	}
-	server := httptest.NewServer(handler)
-	defer server.Close()
-	mc, err := sdk.NewStreamableHttpClient(server.URL+"/mcp", transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(raw))}))
+	mcpHTTPClient := &http.Client{Transport: handlerRoundTripper{handler: handler}}
+	mc, err := sdk.NewStreamableHttpClient("https://selfservice.invalid/mcp", transport.WithHTTPBasicClient(mcpHTTPClient), transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(raw))}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +245,7 @@ func TestSelfServiceRealKeycloakMCPInitialize(t *testing.T) {
 	if err != nil {
 		t.Fatal("second test token unavailable")
 	}
-	other, err := sdk.NewStreamableHttpClient(server.URL+"/mcp", transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(otherRaw))}))
+	other, err := sdk.NewStreamableHttpClient("https://selfservice.invalid/mcp", transport.WithHTTPBasicClient(mcpHTTPClient), transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(otherRaw))}))
 	if err != nil {
 		t.Fatal(err)
 	}
