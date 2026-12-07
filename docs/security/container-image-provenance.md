@@ -24,6 +24,30 @@ Container registries, publishers, image manifests, and license terms can change 
 
 The exact inventory must be generated from the release SHA, not copied from this table. The table deliberately references source locations rather than duplicating every CI image digest; a new or changed image reference requires review.
 
+### Generate the scoped offline reference inventory
+
+From a clean checkout of the candidate source revision, create the review
+record without contacting Docker, a registry, or a local Docker daemon:
+
+```bash
+python3 scripts/release/container_image_inventory.py \
+  --source-revision "$(git rev-parse HEAD)" \
+  --format markdown \
+  --output /approved-private-records/data-fabric-container-images.md
+```
+
+Use `--format json` when the release record needs machine-readable input. This
+is a deterministic source-level input, not a complete release or legal record:
+it covers Dockerfile `FROM` instructions, deployment Compose/YAML `image:`
+fields, and GitHub workflow `image:` fields. The release owner must add any
+images introduced by scripts or generated configuration, and the final
+render-time values for variables, before approving a release profile. It labels
+an unqualified reference as `docker.io (implicit-default-registry)` according
+to normal Docker reference resolution, and labels variables as unresolved at
+render time. These are technical resolution facts only: they do not establish
+an upstream publisher, account relationship, license, redistribution right, or
+the subject of a complaint. Record the deployed render-time values separately.
+
 ## What the existing release materials cover
 
 The application build already emits a BuildKit SBOM and provenance attestation, and ships project `LICENSE`, `NOTICE`, the Go dependency license bundle, SQLGlot pinning, and `THIRD_PARTY_NOTICES.md`. See [release artifact provenance](../operations/release-artifact-provenance.md).
