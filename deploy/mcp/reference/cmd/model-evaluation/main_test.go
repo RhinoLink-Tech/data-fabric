@@ -167,7 +167,7 @@ func TestLoadSkillReturnsContentAndDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(skill, "Data Fabric") || len(digest) != 64 {
+	if !strings.Contains(skill, "Data Fabric") || !strings.Contains(skill, "described non-null key (for example `COUNT(id)`)") || len(digest) != 64 {
 		t.Fatalf("unexpected fixed skill identity: content=%d digest=%q", len(skill), digest)
 	}
 }
