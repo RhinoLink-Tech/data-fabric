@@ -1,5 +1,18 @@
 # 在 WorkBuddy 中开始使用 Data Fabric
 
+## 推荐路径：连接器优先，Expert 引导首次连接
+
+Data Fabric 的 MCP 连接器才是可调用能力的来源；独立 Skill 只是工作流说明。
+因此不要让使用者只安装 Skill 后直接提问：请先在 WorkBuddy 连接器市场安装并连接
+**Data Fabric Self-hosted**，完成服务地址和身份认证，再开始会话。连接器自带同一份
+Skill 指引，因此已连接的用户无需再单独安装 Skill。
+
+当 **Data Fabric 数据连接与多源分析** Expert 已审核发布时，优先从 Expert 市场
+“召唤专家”。Expert 会声明 `data-fabric-selfhost` 连接器依赖，WorkBuddy 会在进入
+对话前显示连接卡片；用户仍需亲自确认连接和认证。独立 Skill 继续保留用于检索，
+但其首屏会明确提示安装或重新连接 MCP 连接器，绝不把未调用的结果当作 Data Fabric
+结果。
+
 这份指南面向已经部署 Data Fabric 的团队。管理员先准备一次自部署服务和身份；每位使用者将 WorkBuddy 连接到该服务，然后发现、查询或管理被授权的数据源。在线体验是另一个连接器，请根据实际使用的服务选择。
 
 ## 管理员准备一次

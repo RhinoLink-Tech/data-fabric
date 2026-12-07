@@ -12,6 +12,30 @@ and requires a Data Fabric MCP server or an equivalent tool adapter.
 For WorkBuddy installation, service requirements, and examples, see
 [WorkBuddy setup](references/workbuddy-setup-zh.md).
 
+## WorkBuddy: connect Data Fabric before using this standalone Skill
+
+Installing this standalone Skill does **not** install, deploy, or connect a
+Data Fabric MCP service. In WorkBuddy, first install and connect the **Data
+Fabric Self-hosted** connector, then complete the connector's required
+authorization. The connector supplies the tools; this Skill only tells the
+assistant how to use tools that are already connected.
+
+If Data Fabric tools are unavailable, expired, or require authorization, say
+that Data Fabric was not called. Direct the user to WorkBuddy's Connectors area
+to install or reconnect **Data Fabric Self-hosted** and finish the browser or
+credential flow shown by the connector. Do not ask the user to paste a token,
+database password, endpoint containing credentials, or browser callback URL
+into chat. Rediscover the advertised tools only after the user reports that
+the connector is connected. Do not substitute an invented source list, schema,
+SQL conversion, or query result.
+
+When the separately published **Data Fabric 数据连接与多源分析** Expert is
+available, prefer summoning that Expert for first use: it declares the
+connector as a WorkBuddy dependency, so the client presents its connection
+guidance before the conversation begins. The user still approves connection
+and authorization; neither the Expert nor this Skill silently installs a
+connector or grants access.
+
 ## Convert SQL without querying a source
 
 For a request to convert SQL from one dialect to another, use this branch

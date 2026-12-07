@@ -13,7 +13,31 @@ python3 -m unittest discover -s integrations/workbuddy -p 'test_*.py'
 
 The default package keeps the HTTPS-prefixed host/path template that previously passed WorkBuddy package parsing. To prepare an alternative matching the current official variable-plus-path example, run `python3 integrations/workbuddy/build_packages.py /tmp/data-fabric-workbuddy-base --url-mode base-url`. Its form accepts an HTTPS service root with an optional port, without `/mcp` or a trailing slash. This alternative has not been parsed or accepted by the WorkBuddy platform; test it there before selecting it for release. The form does not itself enforce those formatting requirements.
 
-The output directory contains `data-fabric-workbuddy-connector.zip` (configuration, icon and Skill) and `data-fabric-workbuddy-skill.zip` (a standalone Skill plus the product icon asset). The standalone archive places `SKILL.md`, `LICENSE.txt`, and `references/` at its root because WorkBuddy's Skill uploader rejects a nested Skill directory. The generator copies the shared `skills/data-fabric-query` and adds the WorkBuddy marketplace metadata only to the packaged copy. It includes the references and license; it does not package real credentials.
+The output directory contains `data-fabric-workbuddy-connector.zip` (configuration, icon and an embedded Skill) and `data-fabric-workbuddy-skill.zip` (a standalone Skill plus the product icon asset). The standalone archive places `SKILL.md`, `LICENSE.txt`, and `references/` at its root because WorkBuddy's Skill uploader rejects a nested Skill directory. The generator copies the shared `skills/data-fabric-query` and adds the WorkBuddy marketplace metadata only to the packaged copy. It includes the references and license; it does not package real credentials.
+
+### Connector-first marketplace experience
+
+The MCP connector is the product's canonical install surface: installing and
+connecting it makes the embedded Skill available with actual Data Fabric tools.
+A standalone Skill is useful for search and discovery, but cannot install or
+configure a connector by itself. Its first-use text therefore tells users to
+install or reconnect **Data Fabric Self-hosted** before asking a data question.
+
+For a guided first-use entry point, build a separate WorkBuddy Expert package:
+
+```sh
+python3 integrations/workbuddy/build_expert_package.py /tmp/data-fabric-workbuddy-expert \
+  --publisher-email your-publisher-contact@example.com
+```
+
+The archive declares `data-fabric-selfhost` in `dependencies.connectors`.
+After both the connector and Expert have been approved and published under the
+same WorkBuddy organization, summoning the Expert presents WorkBuddy's native
+connector guidance before a conversation begins. WorkBuddy does not permit a
+standalone Skill to silently install a connector or approve authorization.
+Use `--connector-source` only when publishing against a different already
+listed connector source. The email is deliberately supplied at build time so
+the repository does not publish an unmonitored contact address.
 
 For a Chinese first-use walkthrough, see [Quick Start](QUICKSTART-zh.md).
 

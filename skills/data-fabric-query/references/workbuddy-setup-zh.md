@@ -1,5 +1,23 @@
 # WorkBuddy 接入 Data Fabric
 
+## 首次使用：先连接 MCP，再使用独立 Skill
+
+**独立安装 Skill 不会安装、部署或连接 Data Fabric MCP 服务。**Skill 只提供
+工具使用规则；查询、SQL 方言转换和数据源管理均由已连接的 Data Fabric
+连接器实际完成。首次使用请在 WorkBuddy 的“连接器”中安装并连接
+**Data Fabric Self-hosted**，按连接器表单完成服务地址与身份认证，然后再
+使用本 Skill 提问。不要把访问令牌、数据库密码或带凭据的地址粘贴到聊天中。
+
+如果助手提示 Data Fabric 工具不可用、连接器已过期或需要授权，它必须明确说明
+“Data Fabric 未被调用”，并引导你回到“连接器”页面安装或重新连接
+**Data Fabric Self-hosted**。完成后重新开始或重试原问题，让助手重新发现工具；
+它不能用记忆或模型生成的结果代替真实工具调用。
+
+平台审核通过并发布 **Data Fabric 数据连接与多源分析** Expert 后，首次使用优先
+从 Expert 市场“召唤专家”。该 Expert 声明了 Data Fabric 连接器依赖，WorkBuddy
+会在进入对话前展示原生连接引导卡片。连接与授权仍由用户确认，Expert 不会静默
+安装连接器、部署服务或扩大权限。
+
 在 WorkBuddy 中选择要使用的 Data Fabric 连接器：在线体验连接器连接其固定服务；自部署连接器连接用户或团队自己的服务。自部署连接表单填写服务域名、端口和 /mcp 路径（不要填写 https:// 前缀）以及该服务认可的 MCP 访问令牌；这个令牌不会由自部署连接器自动刷新，到期需从身份提供方重新获取并更新表单。可用能力取决于服务实际启用的工具、数据源、身份和权限；安装 Skill 不会自动部署服务或创建数据源。查询数据库时，数据库必须能从服务访问。数据库密码和访问令牌不要发送到聊天中。
 
 如只需要转换 SQL 方言，连接启用转换能力的服务后，先调用 `list_supported_dialects`，再使用 `translate_sql` 转换；不需要添加数据源或执行 SQL。转换结果不保证目标数据库执行成功或语义完全一致。示例见 [SQL 转换](sql-and-examples.md#convert-sql-text-only)。
