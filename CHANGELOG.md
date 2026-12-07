@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [v2.1.0] - 2026-12-07
+
+This formal release graduates the v2.1.0 Preview series. The preview release
+records remain the detailed history for their respective published artifacts;
+only the exact v2.1.0 tag, image digest, and GitHub Release identify this
+formal release.
+
+### Added
+- Package the standalone WorkBuddy Skill at version 1.3.0 with explicit
+  connector-first guidance: users install and authorize the self-hosted MCP
+  connector before asking the Skill to operate on data. Updating a WorkBuddy
+  marketplace asset remains a separate platform publication step.
+- Advertise MCP tool safety annotations so compatible clients can distinguish
+  read-only discovery and query operations from source-management operations.
+
 ### Fixed
 - Reject invalid `limit` values on the REST table-policy publication history endpoint with HTTP 400 (#674).
 
