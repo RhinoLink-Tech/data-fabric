@@ -89,6 +89,19 @@ class WorkBuddySelfServiceFixtureTests(unittest.TestCase):
             "run() must take a caller-supplied timeout; a fixed keyword fails on a duplicate argument",
         )
 
+    def test_harness_uses_private_bridge_addresses_not_published_loopback_ports(self):
+        """The disposable stack must work when Docker host port forwarding is unreachable."""
+        source = HARNESS.read_text(encoding="utf-8")
+
+        self.assertIn("def bridge_address(name):", source)
+        self.assertIn("DF_SELF_SERVICE_TEST_SOURCE_HOST=pgaddress", source)
+        self.assertIn("DF_SELF_SERVICE_TEST_ISSUER_ADDRESS=proxyaddr", source)
+        self.assertNotIn("['docker','port'", source)
+        self.assertNotIn("'-p','127.0.0.1::", source)
+        self.assertIn("bridge_dns[primaryhost]=proxyaddr", source)
+        self.assertIn("bridge_dns[actualhost]=actualaddr", source)
+        self.assertEqual(source.count("'--pull=never'"), 5)
+
 
 if __name__ == "__main__":
     unittest.main()
