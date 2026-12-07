@@ -23,16 +23,17 @@ const (
 )
 
 type composeStack struct {
-	root                    string
-	directory               string
-	project                 string
-	image                   string
-	env                     map[string]string
-	redact                  *strings.Replacer
-	multiReplica            bool
-	trinoIntegration        bool
-	noPull                  bool
-	gatewayMemoryLimitBytes int64
+	root                      string
+	directory                 string
+	project                   string
+	image                     string
+	env                       map[string]string
+	redact                    *strings.Replacer
+	multiReplica              bool
+	trinoIntegration          bool
+	noPull                    bool
+	directContainerNetworking bool
+	gatewayMemoryLimitBytes   int64
 }
 
 func (s *composeStack) composeArgs(args ...string) []string {
@@ -133,6 +134,24 @@ func (s *composeStack) up(ctx context.Context, services ...string) error {
 }
 
 func (s *composeStack) url(ctx context.Context, service, port, scheme string) (string, error) {
+	if s.directContainerNetworking {
+		idsText, err := s.compose(ctx, "ps", "--quiet", service)
+		if err != nil {
+			return "", err
+		}
+		ids := strings.Fields(idsText)
+		if len(ids) != 1 {
+			return "", fmt.Errorf("expected one reference container for %s, got %d", service, len(ids))
+		}
+		address, err := s.docker(ctx, "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", ids[0])
+		if err != nil {
+			return "", err
+		}
+		if net.ParseIP(address) == nil {
+			return "", fmt.Errorf("%s did not receive a bridge-network IP address", service)
+		}
+		return scheme + "://" + net.JoinHostPort(address, port), nil
+	}
 	address, err := s.compose(ctx, "port", service, port)
 	if err != nil {
 		return "", err
