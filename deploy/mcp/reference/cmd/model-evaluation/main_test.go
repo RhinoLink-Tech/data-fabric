@@ -58,6 +58,37 @@ func TestPublicSourcesStripsConnectionTopology(t *testing.T) {
 	}
 }
 
+func TestPublicValidationFailureRetainsOnlySafeGatewayFeedback(t *testing.T) {
+	result := publicValidationFailure(map[string]any{
+		"valid": false,
+		"error": "The query is invalid or uses unsupported SQL syntax.",
+		"sql":   "SELECT secret FROM private_orders",
+		"host":  "internal.example",
+	})
+	for _, forbidden := range []string{"SELECT secret", "private_orders", "internal.example", "host"} {
+		if strings.Contains(result, forbidden) {
+			t.Fatalf("validation feedback leaked %q: %s", forbidden, result)
+		}
+	}
+	for _, expected := range []string{`"valid":false`, `"executed":false`, `"reason":"The query is invalid or uses unsupported SQL syntax."`} {
+		if !strings.Contains(result, expected) {
+			t.Fatalf("validation feedback omitted %q: %s", expected, result)
+		}
+	}
+}
+
+func TestPublicValidationFailureDoesNotTrustArbitraryGatewayError(t *testing.T) {
+	result := publicValidationFailure(map[string]any{
+		"valid": false,
+		"error": "dial tcp private.example: password=secret",
+	})
+	for _, forbidden := range []string{"private.example", "password", "secret", `"reason"`} {
+		if strings.Contains(result, forbidden) {
+			t.Fatalf("validation feedback trusted arbitrary gateway text %q: %s", forbidden, result)
+		}
+	}
+}
+
 func TestEvaluationToolSetExcludesMutations(t *testing.T) {
 	for _, name := range []string{"rename_data_source", "set_data_source_status", "delete_data_source", "create_data_source"} {
 		if allowedTool(name) {
@@ -112,7 +143,7 @@ func TestReportPinsNonThinkingProviderMode(t *testing.T) {
 	if !strings.Contains(string(value), `"provider_mode":"non-thinking"`) {
 		t.Fatalf("evaluation report lost its provider mode: %s", value)
 	}
-	for _, expected := range []string{`"max_turns":10`, `"max_tool_calls":12`, `"max_provider_tokens":600000`} {
+	for _, expected := range []string{`"max_turns":12`, `"max_tool_calls":12`, `"max_provider_tokens":600000`} {
 		if !strings.Contains(string(value), expected) {
 			t.Fatalf("evaluation report lost fixed run limit %q: %s", expected, value)
 		}
