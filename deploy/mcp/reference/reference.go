@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/RhinoLink-Tech/data-fabric/internal/security"
 )
 
 // Reference replica timing and capacity settings are surfaced in acceptance evidence.
@@ -56,6 +58,9 @@ type Source struct {
 	ID     string
 	Type   string
 	Schema string
+	// Scopes is an optional, closed table/column allowlist for this disposable
+	// source. An empty value uses the orders fixture scope.
+	Scopes []security.TableScope
 }
 
 // RunInfo identifies the disposable stack and candidate measured by an acceptance run.
