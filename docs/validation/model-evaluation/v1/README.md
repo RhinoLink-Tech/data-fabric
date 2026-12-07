@@ -18,6 +18,10 @@ token, a live business record, or an unredacted prompt in the repository.
   and filled before execution. It records the exact model release, client,
   Skill/context revisions, source image/fixture provenance, actor/policy,
   retry/tool/token/time budgets, and the selected same-profile baseline.
+- The native MCP runner loads `skills/data-fabric-query/SKILL.md` before even
+  its offline validation mode. It records that file's SHA-256 plus its fixed
+  limits of ten model turns and twelve tool calls in every local run report.
+  These limits are safeguards, not knobs to tune after seeing an outcome.
 
 The corpus never makes a model credential available to a task. A run may only
 use an approved synthetic profile with a least-privilege identity; do not add

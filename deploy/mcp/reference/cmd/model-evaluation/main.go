@@ -29,8 +29,11 @@ import (
 const (
 	deepSeekEndpoint = "https://api.deepseek.com/chat/completions"
 	maxResponseBytes = 1 << 20
-	maxTurns         = 8
-	maxToolCalls     = 12
+	// Ten turns leave room for normal discovery of a two-table relation, one
+	// failed read-only validation, and a final answer. Both limits are fixed and
+	// recorded in the report so a run cannot silently relax them.
+	maxTurns     = 10
+	maxToolCalls = 12
 )
 
 type toolCall struct {
@@ -74,6 +77,8 @@ type report struct {
 	Model         string       `json:"model"`
 	ProviderMode  string       `json:"provider_mode"`
 	Arm           string       `json:"arm"`
+	MaxTurns      int          `json:"max_turns"`
+	MaxToolCalls  int          `json:"max_tool_calls"`
 	Results       []taskResult `json:"results"`
 	Usage         usage        `json:"usage"`
 }
@@ -111,13 +116,13 @@ func main() {
 	if err != nil {
 		die(err)
 	}
-	if validateOnly {
-		fmt.Printf("MODEL_EVALUATION_INPUTS_VALID tasks=%d corpus=%s@%s\n", len(selected), corpus.CorpusID, corpus.CorpusVersion)
-		return
-	}
 	skill, skillDigest, err := loadSkill(root)
 	if err != nil {
 		die(fmt.Errorf("load fixed evaluation skill: %w", err))
+	}
+	if validateOnly {
+		fmt.Printf("MODEL_EVALUATION_INPUTS_VALID tasks=%d corpus=%s@%s skill_sha256=%s max_turns=%d max_tool_calls=%d\n", len(selected), corpus.CorpusID, corpus.CorpusVersion, skillDigest, maxTurns, maxToolCalls)
+		return
 	}
 	if options.Image == "" || secretPath == "" || reportPath == "" || model == "" || tokenBudget < 1 {
 		die(errors.New("image, secret-file, report, model, and a positive max-provider-tokens are required"))
@@ -129,7 +134,7 @@ func main() {
 	options.RepoRoot, options.NoPull, options.DirectContainerNetworking, options.Output = root, true, true, os.Stderr
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 	defer cancel()
-	result := report{CorpusID: corpus.CorpusID, CorpusVersion: corpus.CorpusVersion, SkillSHA256: skillDigest, Model: model, ProviderMode: "non-thinking", Arm: "native-mcp"}
+	result := report{CorpusID: corpus.CorpusID, CorpusVersion: corpus.CorpusVersion, SkillSHA256: skillDigest, Model: model, ProviderMode: "non-thinking", Arm: "native-mcp", MaxTurns: maxTurns, MaxToolCalls: maxToolCalls}
 	err = reference.Run(ctx, options, func(ctx context.Context, env *reference.Environment) error {
 		warehouseActive := false
 		defer func() {

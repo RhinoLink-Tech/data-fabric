@@ -105,12 +105,17 @@ func TestToolDefinitionsForExecuteHidesDuplicateValidator(t *testing.T) {
 }
 
 func TestReportPinsNonThinkingProviderMode(t *testing.T) {
-	value, err := json.Marshal(report{ProviderMode: "non-thinking"})
+	value, err := json.Marshal(report{ProviderMode: "non-thinking", MaxTurns: maxTurns, MaxToolCalls: maxToolCalls})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(value), `"provider_mode":"non-thinking"`) {
 		t.Fatalf("evaluation report lost its provider mode: %s", value)
+	}
+	for _, expected := range []string{`"max_turns":10`, `"max_tool_calls":12`} {
+		if !strings.Contains(string(value), expected) {
+			t.Fatalf("evaluation report lost fixed run limit %q: %s", expected, value)
+		}
 	}
 }
 
