@@ -90,11 +90,11 @@ Pass `sourceDialect` to translate inside the [compatibility matrix](SQL_TRANSLAT
 
 ## Quick Start
 
-Choose an available [published Preview release](https://github.com/RhinoLink-Tech/data-fabric/releases) and its matching digest-pinned `linux/amd64` installation guide: [v2.1.0-preview.3](docs/releases/v2.1.0-preview.3-install.md) or an earlier Preview. Use only a version and digest recorded by the corresponding Release. The source-build path remains available for contributors.
+Choose a [published versioned release](https://github.com/RhinoLink-Tech/data-fabric/releases) and its matching digest-pinned `linux/amd64` installation guide. Use only the version and immutable image digest recorded by that Release; the release page is the source of truth for its artifact set. The source-build path remains available for contributors.
 
 The sample profile uses MySQL metadata and separate REST and MCP processes. Its seeded data is synthetic. It demonstrates the documented path; it does not establish external adoption, production capacity, or an SLA. See the [first-adopter profile](docs/product/first-adopter-profile.md), [connector support catalog](docs/data-source-support.md), and [current operating limits](docs/roadmap.md#current-operating-limits) for the scope and open evidence.
 
-The Preview profile is a single-host deployment, not an HA, SLA, or production-readiness claim. Its Compose prerequisites are Docker Engine 24 or later, Docker Compose 2.24 or later, OpenSSL, Python 3 with its standard library, and an OIDC provider that can issue an access token for the configured audience and query scope. The published-image path does not require Go, source compilation, or host Python package installation.
+The published profile is a single-host deployment, not an HA, production-capacity, or SLA claim. Its Compose prerequisites are Docker Engine 24 or later, Docker Compose 2.24 or later, OpenSSL, Python 3 with its standard library, and an OIDC provider that can issue an access token for the configured audience and query scope. The published-image path does not require Go, source compilation, or host Python package installation.
 
 ### Run the gateway from source for development
 
