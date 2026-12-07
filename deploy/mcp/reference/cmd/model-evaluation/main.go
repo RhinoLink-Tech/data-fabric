@@ -71,16 +71,17 @@ type taskResult struct {
 }
 
 type report struct {
-	CorpusID      string       `json:"corpus_id"`
-	CorpusVersion string       `json:"corpus_version"`
-	SkillSHA256   string       `json:"skill_sha256"`
-	Model         string       `json:"model"`
-	ProviderMode  string       `json:"provider_mode"`
-	Arm           string       `json:"arm"`
-	MaxTurns      int          `json:"max_turns"`
-	MaxToolCalls  int          `json:"max_tool_calls"`
-	Results       []taskResult `json:"results"`
-	Usage         usage        `json:"usage"`
+	CorpusID          string       `json:"corpus_id"`
+	CorpusVersion     string       `json:"corpus_version"`
+	SkillSHA256       string       `json:"skill_sha256"`
+	Model             string       `json:"model"`
+	ProviderMode      string       `json:"provider_mode"`
+	Arm               string       `json:"arm"`
+	MaxTurns          int          `json:"max_turns"`
+	MaxToolCalls      int          `json:"max_tool_calls"`
+	MaxProviderTokens int          `json:"max_provider_tokens"`
+	Results           []taskResult `json:"results"`
+	Usage             usage        `json:"usage"`
 }
 
 func main() {
@@ -134,7 +135,7 @@ func main() {
 	options.RepoRoot, options.NoPull, options.DirectContainerNetworking, options.Output = root, true, true, os.Stderr
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 	defer cancel()
-	result := report{CorpusID: corpus.CorpusID, CorpusVersion: corpus.CorpusVersion, SkillSHA256: skillDigest, Model: model, ProviderMode: "non-thinking", Arm: "native-mcp", MaxTurns: maxTurns, MaxToolCalls: maxToolCalls}
+	result := report{CorpusID: corpus.CorpusID, CorpusVersion: corpus.CorpusVersion, SkillSHA256: skillDigest, Model: model, ProviderMode: "non-thinking", Arm: "native-mcp", MaxTurns: maxTurns, MaxToolCalls: maxToolCalls, MaxProviderTokens: tokenBudget}
 	err = reference.Run(ctx, options, func(ctx context.Context, env *reference.Environment) error {
 		warehouseActive := false
 		defer func() {

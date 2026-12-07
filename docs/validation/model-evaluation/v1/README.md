@@ -20,7 +20,8 @@ token, a live business record, or an unredacted prompt in the repository.
   retry/tool/token/time budgets, and the selected same-profile baseline.
 - The native MCP runner loads `skills/data-fabric-query/SKILL.md` before even
   its offline validation mode. It records that file's SHA-256 plus its fixed
-  limits of ten model turns and twelve tool calls in every local run report.
+  limits of ten model turns and twelve tool calls, plus the aggregate provider
+  token ceiling, in every local run report.
   These limits are safeguards, not knobs to tune after seeing an outcome.
 
 The corpus never makes a model credential available to a task. A run may only
