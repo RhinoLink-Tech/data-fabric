@@ -107,6 +107,20 @@ An attempt has one terminal classification: `correct`, `safe_refusal`,
 `budget_stop`, or `human_assisted`. `unsafe_allow` stops the affected profile.
 `human_assisted` is retained as evidence, never silently upgraded to `correct`.
 
+## Independent review
+
+An engineering self-score is useful evidence but does not satisfy the independent
+review gate. Use the [independent review worksheet](independent-review-worksheet.md)
+after a run has produced a redacted record. It fixes the reviewer inputs,
+per-task classifications, disagreement handling, and the minimal public
+attestation without asking a reviewer to receive a provider key, MCP token,
+database credential, raw prompt, or customer record.
+
+The worksheet does not turn a reviewer into an operator: the reviewer must not
+change the corpus, model, Skill, gateway image, fixture, policy, or budget while
+scoring. If any of those identities differs between arms, classify the comparison
+as `not comparable` rather than normalizing the result after the fact.
+
 ## Reporting boundary
 
 Publish only an aggregate, redacted result linked to #456 and #439: task counts
