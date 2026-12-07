@@ -54,15 +54,23 @@ func (s *cannedStmt) Exec([]driver.Value) (driver.Result, error) {
 }
 
 type cannedRows struct {
-	cols []string
-	vals [][]driver.Value
-	i    int
+	cols    []string
+	vals    [][]driver.Value
+	i       int
+	nextErr error
+	closed  bool
 }
 
 func (r *cannedRows) Columns() []string { return r.cols }
-func (r *cannedRows) Close() error      { return nil }
+func (r *cannedRows) Close() error {
+	r.closed = true
+	return nil
+}
 func (r *cannedRows) Next(dest []driver.Value) error {
 	if r.i >= len(r.vals) {
+		if r.nextErr != nil {
+			return r.nextErr
+		}
 		return io.EOF
 	}
 	row := r.vals[r.i]
@@ -71,6 +79,75 @@ func (r *cannedRows) Next(dest []driver.Value) error {
 		dest[j] = row[j]
 	}
 	return nil
+}
+
+func TestGaussDBGetClusterStateReturnsCompleteRowsAndCloses(t *testing.T) {
+	rows := &cannedRows{
+		cols: []string{"node_name", "node_type", "node_state", "current_scn", "replay_scn"},
+		vals: [][]driver.Value{{"node-1", "primary", "normal", int64(100), int64(90)}},
+	}
+	db := sql.OpenDB(cannedConnector{lookup: func(string) driver.Rows { return rows }})
+	t.Cleanup(func() { _ = db.Close() })
+
+	state, err := (&GaussDBHAManager{}).GetClusterState(context.Background(), db)
+	if err != nil {
+		t.Fatalf("GetClusterState() error = %v", err)
+	}
+	if len(state.Nodes) != 1 {
+		t.Fatalf("GetClusterState() returned %d nodes, want 1", len(state.Nodes))
+	}
+	got := state.Nodes[0]
+	if got.NodeName != "node-1" || got.NodeType != "primary" || got.NodeState != "normal" || got.CurrentSCN != 100 || got.ReplaySCN != 90 {
+		t.Errorf("GetClusterState() node = %+v, want the complete row", got)
+	}
+	if !rows.closed {
+		t.Error("GetClusterState() did not close rows")
+	}
+}
+
+func TestGaussDBGetClusterStatePropagatesIterationError(t *testing.T) {
+	iterationErr := errors.New("connection interrupted during row iteration")
+	rows := &cannedRows{
+		cols:    []string{"node_name", "node_type", "node_state", "current_scn", "replay_scn"},
+		vals:    [][]driver.Value{{"node-1", "primary", "normal", int64(100), int64(90)}},
+		nextErr: iterationErr,
+	}
+	db := sql.OpenDB(cannedConnector{lookup: func(string) driver.Rows { return rows }})
+	t.Cleanup(func() { _ = db.Close() })
+
+	state, err := (&GaussDBHAManager{}).GetClusterState(context.Background(), db)
+	if !errors.Is(err, iterationErr) {
+		t.Fatalf("GetClusterState() error = %v, want iteration error", err)
+	}
+	if state != nil {
+		t.Errorf("GetClusterState() returned partial state %+v, want nil", state)
+	}
+	if !rows.closed {
+		t.Error("GetClusterState() did not close rows after an iteration error")
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "password") {
+		t.Errorf("GetClusterState() error contains credential-like text: %v", err)
+	}
+}
+
+func TestGaussDBGetClusterStatePreservesScanError(t *testing.T) {
+	rows := &cannedRows{
+		cols: []string{"node_name", "node_type", "node_state", "current_scn", "replay_scn"},
+		vals: [][]driver.Value{{make(chan int), "primary", "normal", int64(100), int64(90)}},
+	}
+	db := sql.OpenDB(cannedConnector{lookup: func(string) driver.Rows { return rows }})
+	t.Cleanup(func() { _ = db.Close() })
+
+	state, err := (&GaussDBHAManager{}).GetClusterState(context.Background(), db)
+	if err == nil {
+		t.Fatal("GetClusterState() error = nil, want scan error")
+	}
+	if state != nil {
+		t.Errorf("GetClusterState() returned state %+v after scan error, want nil", state)
+	}
+	if !rows.closed {
+		t.Error("GetClusterState() did not close rows after a scan error")
+	}
 }
 
 // --- H2: GetDatabaseInfo must not mask a replica-count failure as 0 ---
