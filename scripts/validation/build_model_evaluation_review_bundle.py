@@ -46,6 +46,7 @@ IDENTITY_FIELDS = (
 LIMIT_FIELDS = ("max_provider_tokens", "max_tool_calls", "max_turns")
 MEASUREMENT_FIELDS = ("prompt_tokens", "completion_tokens", "elapsed_millis")
 BUNDLE_FILES = ("task-corpus.json", "independent-review-worksheet.md", "review-bundle.json")
+REQUIRED_MATCHING_METADATA_FIELDS = IDENTITY_FIELDS + tuple(f"limits.{field}" for field in LIMIT_FIELDS)
 PRIVACY_BOUNDARY = (
     "This bundle contains no task prompt, terminal answer, SQL, tool argument, credential, "
     "database URL, host, IP, or raw model record. Each raw_result_sha256 is a commitment "
@@ -218,25 +219,64 @@ def _sanitize_arm(role: str, record_path: Path, corpus_task_ids: list[str]) -> d
     }
 
 
+def _recorded_metadata_value(arm: dict[str, Any], field: str) -> Any:
+    metadata = arm["recorded_metadata"]
+    if field.startswith("limits."):
+        return metadata.get("limits", {}).get(field.removeprefix("limits."))
+    return metadata.get(field)
+
+
+def _comparison_field_is_valid(field: str) -> bool:
+    if field in REQUIRED_MATCHING_METADATA_FIELDS:
+        return True
+    prefix = "fixture_profile_sha256:"
+    return field.startswith(prefix) and TASK_ID_RE.fullmatch(field.removeprefix(prefix)) is not None
+
+
 def _comparison(candidate: dict[str, Any], baseline: dict[str, Any], corpus_task_ids: list[str]) -> dict[str, Any]:
     candidate_ids = set(candidate["task_ids"])
     baseline_ids = set(baseline["task_ids"])
     corpus_ids = set(corpus_task_ids)
-    missing_identity = sorted(set(candidate["missing_comparability_fields"]) | set(baseline["missing_comparability_fields"]))
+    matching_identity: list[str] = []
+    mismatched_identity: list[str] = []
+    missing_identity: list[str] = []
+    for field in REQUIRED_MATCHING_METADATA_FIELDS:
+        candidate_value = _recorded_metadata_value(candidate, field)
+        baseline_value = _recorded_metadata_value(baseline, field)
+        if candidate_value is None or baseline_value is None:
+            missing_identity.append(field)
+        elif candidate_value == baseline_value:
+            matching_identity.append(field)
+        else:
+            mismatched_identity.append(field)
+
+    candidate_tasks = {task["id"]: task for task in candidate["tasks"]}
+    baseline_tasks = {task["id"]: task for task in baseline["tasks"]}
+    for task_id in sorted(candidate_ids & baseline_ids):
+        field = f"fixture_profile_sha256:{task_id}"
+        candidate_value = candidate_tasks[task_id].get("fixture_profile_sha256")
+        baseline_value = baseline_tasks[task_id].get("fixture_profile_sha256")
+        if candidate_value is None or baseline_value is None:
+            missing_identity.append(field)
+        elif candidate_value == baseline_value:
+            matching_identity.append(field)
+        else:
+            mismatched_identity.append(field)
+
     candidate_full = candidate_ids == corpus_ids
     baseline_full = baseline_ids == corpus_ids
-    ready = candidate_full and baseline_full and not missing_identity
+    ready = candidate_full and baseline_full and not missing_identity and not mismatched_identity
     return {
         "shared_task_ids": sorted(candidate_ids & baseline_ids),
         "candidate_only_task_ids": sorted(candidate_ids - baseline_ids),
         "baseline_only_task_ids": sorted(baseline_ids - candidate_ids),
         "candidate_covers_frozen_corpus": candidate_full,
         "baseline_covers_frozen_corpus": baseline_full,
-        "missing_comparability_fields": missing_identity,
+        "matching_identity_fields": sorted(matching_identity),
+        "mismatched_identity_fields": sorted(mismatched_identity),
+        "missing_identity_fields": sorted(missing_identity),
         "ready_for_full_independent_comparison": ready,
-        "review_instruction": (
-            REVIEW_INSTRUCTION
-        ),
+        "review_instruction": REVIEW_INSTRUCTION,
     }
 
 
@@ -428,6 +468,8 @@ def verify_review_bundle(output_dir: Path) -> dict[str, Any]:
                 not isinstance(task["fixture_profile_sha256"], str) or not SHA256_RE.fullmatch(task["fixture_profile_sha256"])
             ):
                 raise ReviewBundleError("review bundle fixture profile digest is malformed")
+        if arm["task_ids"] != sorted(task["id"] for task in arm["tasks"]):
+            raise ReviewBundleError("review bundle task ID summary does not match task evidence")
     comparison = bundle.get("comparison")
     expected_comparison_keys = {
         "shared_task_ids",
@@ -435,7 +477,9 @@ def verify_review_bundle(output_dir: Path) -> dict[str, Any]:
         "baseline_only_task_ids",
         "candidate_covers_frozen_corpus",
         "baseline_covers_frozen_corpus",
-        "missing_comparability_fields",
+        "matching_identity_fields",
+        "mismatched_identity_fields",
+        "missing_identity_fields",
         "ready_for_full_independent_comparison",
         "review_instruction",
     }
@@ -445,11 +489,17 @@ def verify_review_bundle(output_dir: Path) -> dict[str, Any]:
         value = comparison[field]
         if not isinstance(value, list) or not all(isinstance(task_id, str) and TASK_ID_RE.fullmatch(task_id) for task_id in value):
             raise ReviewBundleError("review bundle comparison task IDs are malformed")
+    for field in ("matching_identity_fields", "mismatched_identity_fields", "missing_identity_fields"):
+        value = comparison[field]
+        if not isinstance(value, list) or not all(isinstance(item, str) and _comparison_field_is_valid(item) for item in value):
+            raise ReviewBundleError("review bundle comparison identity fields are malformed")
     for field in ("candidate_covers_frozen_corpus", "baseline_covers_frozen_corpus", "ready_for_full_independent_comparison"):
         if not isinstance(comparison[field], bool):
             raise ReviewBundleError("review bundle comparison flags are malformed")
     if comparison["review_instruction"] != REVIEW_INSTRUCTION:
         raise ReviewBundleError("review bundle comparison instruction is malformed")
+    if comparison != _comparison(arms[0], arms[1], corpus["task_ids"]):
+        raise ReviewBundleError("review bundle comparison does not match recorded evidence")
     return bundle
 
 
