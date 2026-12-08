@@ -15,6 +15,33 @@ The current community project has no response-time or uptime promise; see
 the Apache-2.0 license, authorizes a hosted service, or commits a maintainer to
 handle customer credentials or business data.
 
+## Maintainer scope-adjustment decision — 2026-12-08
+
+**Decision: Change — defer paid-adoption validation for the current product
+cycle.** The maintainer has decided not to send a quote, solicit a paid pilot,
+or add a paid-support, managed-hosting, billing, or SLA commitment to the
+current open-source release path.
+
+This is an explicit scope decision, not evidence that the purchasing hypothesis
+was validated or rejected by a customer. No concrete offer was sent or reviewed
+by a buyer; no customer, quote, agreement, payment, revenue, support-cost
+estimate, or commercial response is recorded. The project therefore makes no
+claim about willingness to pay, repeatable paid demand, or commercial viability.
+
+The published support boundary remains the community boundary in
+[SUPPORT.md](../../SUPPORT.md): self-hosted users retain data, credentials,
+identity, network, operations, and production decisions. The draft offer card
+stays as preparation material only and must not be presented as an available
+service.
+
+Reopen commercial validation only when all of the following are true: a
+relevant economic-buyer role identifies a measurable recurring problem; a
+repeatable approved task and self-hosted responsibility boundary exist; a fixed
+scope, price, term, and support limit are approved by the maintainer; and the
+maintainer explicitly authorizes external commercial outreach. At that point,
+open a new issue with the new evidence rather than treating this deferred work
+as an existing offer.
+
 ## Purchasing hypothesis to test
 
 | Field | Draft hypothesis — verify or reject with the decision maker |
@@ -117,4 +144,8 @@ redacted evidence. It must not name participants, expose credentials or source
 metadata, publish raw prompts/rows, disclose an unapproved price, or promise a
 new support level.
 
-After an actual decision, update #459 and [#439](https://github.com/RhinoLink-Tech/data-fabric/issues/439). Close #459 only when the buyer hypothesis, a concrete reviewed offer, response, cost/support assessment, and continue/change/stop decision are all recorded.
+The 2026-12-08 **Change/defer** decision is the terminal record for the current
+[#459](https://github.com/RhinoLink-Tech/data-fabric/issues/459) scope and
+updates [#439](https://github.com/RhinoLink-Tech/data-fabric/issues/439). It
+does not claim that the original buyer/offer validation criteria were met; those
+criteria are deliberately deferred to a future, separately authorized issue.
