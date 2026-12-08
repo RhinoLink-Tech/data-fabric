@@ -42,6 +42,25 @@ class ReleaseStatusDocumentationTests(unittest.TestCase):
         self.assertNotIn("#446 remains open", roadmap)
         self.assertIn("#458", roadmap)
 
+    def test_roadmap_records_m4_terminal_boundaries_without_false_claims(self):
+        roadmap = (ROOT / "docs/roadmap.md").read_text(encoding="utf-8")
+        self.assertIn("#456 release gate is accepted", roadmap)
+        self.assertIn("#459 ends in an explicit Change/defer decision", roadmap)
+        self.assertIn("no paid offer, sale, SLA, or demand claim exists", roadmap)
+        self.assertNotIn("awaits an approved fixed-model run", roadmap)
+        self.assertNotIn("awaits a real decision-maker response", roadmap)
+
+    def test_commercial_scope_change_is_explicitly_noncommercial(self):
+        english = (ROOT / "docs/commercial/pilot-offer-decision.md").read_text(encoding="utf-8")
+        chinese = (ROOT / "docs/commercial/pilot-offer-decision-zh.md").read_text(encoding="utf-8")
+        self.assertIn("## Maintainer scope-adjustment decision — 2026-12-08", english)
+        self.assertIn("Decision: Change — defer paid-adoption validation", english)
+        self.assertIn("No concrete offer was sent or reviewed", english)
+        self.assertIn("not evidence that the purchasing hypothesis", english)
+        self.assertIn("## 维护者范围调整决定（2026-12-08）", chinese)
+        self.assertIn("调整——本产品周期暂缓付费采用验证", chinese)
+        self.assertIn("没有向买方发送或由买方审阅的具体报价", chinese)
+
     def test_chinese_docs_separate_closed_release_from_adoption_evidence(self):
         stale = (
             "#442 仍开放",
