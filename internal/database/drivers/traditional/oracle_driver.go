@@ -3,7 +3,6 @@ package traditional
 import (
 	"database/sql"
 	"fmt"
-	"strings"
 
 	"github.com/RhinoLink-Tech/data-fabric/internal/database/drivers"
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
@@ -14,15 +13,13 @@ import (
 type OracleDriver struct{}
 
 func (d *OracleDriver) ApplyBatchPagination(sql string, batchSize, offset int64) (string, error) {
-	sql = strings.TrimSpace(sql)
-
-	// Check if query already has LIMIT or OFFSET
-	sqlUpper := strings.ToUpper(sql)
-	if (strings.Contains(sqlUpper, " OFFSET ") && strings.Contains(sqlUpper, " ROWS")) ||
-		(strings.Contains(sqlUpper, " FETCH FIRST ") && strings.Contains(sqlUpper, " ROWS ONLY")) {
+	sql, paginated, err := paginationStatement(sql, oracleDialect)
+	if err != nil {
+		return "", err
+	}
+	if paginated {
 		// For complex queries with existing pagination, add a subquery wrapper
 		return fmt.Sprintf("SELECT * FROM (%s) batch_query OFFSET %d ROWS FETCH FIRST %d ROWS ONLY", sql, offset, batchSize), nil
-
 	}
 	if offset > 0 {
 		return fmt.Sprintf("%s OFFSET %d ROWS FETCH FIRST %d ROWS ONLY", sql, offset, batchSize), nil

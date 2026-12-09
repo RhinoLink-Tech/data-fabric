@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Remove one trailing statement terminator before Oracle batch pagination, refuse multiple statements, and keep a trailing `--` comment from swallowing the appended page clause (#739).
+
 ## [v2.1.0] - 2026-12-07
 
 This formal release graduates the v2.1.0 Preview series. The preview release
