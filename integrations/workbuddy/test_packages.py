@@ -82,8 +82,8 @@ class PackageTest(unittest.TestCase):
             with ZipFile(Path(tmp) / "data-fabric-workbuddy-expert.zip") as archive:
                 self.assertIsNone(archive.testzip())
                 plugin = json.loads(archive.read(".codebuddy-plugin/plugin.json"))
-                self.assertEqual(plugin["dependencies"], {"connectors": ["data-fabric-selfhost"]})
-                self.assertEqual(plugin["version"], "1.0.1")
+                self.assertEqual(plugin["dependencies"], {"connectors": ["data-connection-analysis"]})
+                self.assertEqual(plugin["version"], "1.0.4")
                 self.assertEqual(plugin["skills"], ["./skills/data-fabric-expert"])
                 self.assertEqual(plugin["agentName"], "data-fabric-source-analyst")
                 self.assertEqual(plugin["plugin"], plugin["name"])
@@ -103,8 +103,28 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("two evidence lanes", expert_skill)
                 self.assertIn("产品能力目录（包内静态）", expert_skill)
                 self.assertIn("离线 SQL 转换草案", expert_skill)
+                self.assertIn("数据连接与多源分析 · SQL 方言转换", expert_skill)
+                self.assertIn("RhinoLink-operated online service", expert_skill)
+                self.assertIn("Before the first live operation", expert_skill)
+                self.assertIn("their own Data Fabric account", expert_skill)
+                self.assertNotIn("Data Fabric Self-hosted", expert_skill)
                 self.assertNotIn("Data Fabric was not called", expert_skill)
                 self.assertNotIn("access token", archive.read(".codebuddy-plugin/plugin.json").decode().lower())
+
+    def test_self_hosted_expert_override_has_matching_guidance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([
+                sys.executable, str(HERE / "build_expert_package.py"), tmp,
+                "--publisher-email", "maintainer@example.com",
+                "--connector-source", "data-fabric-selfhost",
+            ], check=True)
+            with ZipFile(Path(tmp) / "data-fabric-workbuddy-expert.zip") as archive:
+                plugin = json.loads(archive.read(".codebuddy-plugin/plugin.json"))
+                self.assertEqual(plugin["dependencies"], {"connectors": ["data-fabric-selfhost"]})
+                expert_skill = archive.read("skills/data-fabric-expert/SKILL.md").decode()
+                self.assertIn("Data Fabric Self-hosted", expert_skill)
+                self.assertIn("own service endpoint", expert_skill)
+                self.assertNotIn("RhinoLink-operated online service", expert_skill)
 
     def test_expert_builder_rejects_missing_publisher_contact(self):
         with tempfile.TemporaryDirectory() as tmp:

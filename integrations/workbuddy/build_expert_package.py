@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 ICON = ROOT / "assets" / "data-fabric-icon.png"
 CAPABILITY_CATALOG = ROOT / "docs" / "data-source-support.md"
 SOURCE_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+ONLINE_CONNECTOR_SOURCE = "data-connection-analysis"
+SELF_HOSTED_CONNECTOR_SOURCE = "data-fabric-selfhost"
 
 
 def write_zip(path: Path, files: dict[str, bytes]) -> None:
@@ -75,8 +77,29 @@ explicit confirmation of the exact source.
 """
 
 
-def expert_skill() -> str:
-    return """---
+def connection_guidance(connector_source: str) -> str:
+    if connector_source == ONLINE_CONNECTOR_SOURCE:
+        return (
+            "user one clear next step: connect **数据连接与多源分析 · SQL 方言转换** "
+            "in WorkBuddy and complete browser authorization with their own Data Fabric account. "
+            "Explain before connecting that this is the RhinoLink-operated online service. "
+            "Only use sources returned for that account; an administrator-published read-only "
+            "sample source may be shared."
+        )
+    if connector_source == SELF_HOSTED_CONNECTOR_SOURCE:
+        return (
+            "user one clear next step: connect **Data Fabric Self-hosted** in WorkBuddy, "
+            "provide their own service endpoint, and complete the connector's supported "
+            "authorization flow."
+        )
+    return (
+        f"user one clear next step: connect the WorkBuddy connector `{connector_source}` "
+        "and follow its supported authorization flow. Verify the service endpoint before use."
+    )
+
+
+def expert_skill(connector_source: str) -> str:
+    template = """---
 name: data-fabric-expert
 description: Answer Data Fabric product capability questions from a bundled catalog, then use an authorized connector for live source discovery, schema inspection, SQL conversion, and read-only analysis.
 license: Apache-2.0
@@ -102,6 +125,8 @@ table, or a model guess as the caller's live source list or query result.
 
 ## First response and connection state
 
+__SERVICE_DISCLOSURE__
+
 Classify the request before answering:
 
 - **Product capability question:** answer from the bundled catalog immediately.
@@ -113,8 +138,7 @@ Classify the request before answering:
   are available, use them. If they are unavailable, state only in a short
   **“账户实时数据”** section that the account's source list/table/query cannot
   be read until the WorkBuddy connector is connected and authorized. Give the
-  user one clear next step: open **Data Fabric Self-hosted** in WorkBuddy's
-  Connectors area, reconnect it, and complete the browser authorization.
+  __CONNECTION_GUIDANCE__
   Do not begin or end the entire answer with “no result”.
 - **Mixed question:** answer the catalog portion first, then separately report
   the status of the live portion.
@@ -165,6 +189,20 @@ source-management request, use only advertised management tools and keep
 credential entry inside the browser-based onboarding flow. Any deletion needs
 an explicit confirmation naming the exact source.
 """
+    if connector_source == ONLINE_CONNECTOR_SOURCE:
+        disclosure = (
+            "Before the first live operation, briefly explain that this Expert uses "
+            "RhinoLink's online Data Fabric service and that the user authorizes "
+            "with their own account. Work only with sources returned for that identity; "
+            "an administrator may also publish read-only sample sources for multiple "
+            "accounts. Do not claim that an uncalled service returned data."
+        )
+    elif connector_source == SELF_HOSTED_CONNECTOR_SOURCE:
+        disclosure = "This package uses the user's configured self-hosted Data Fabric service."
+    else:
+        disclosure = "Verify the selected connector and service endpoint before live operations."
+    return (template.replace("__CONNECTION_GUIDANCE__", connection_guidance(connector_source))
+            .replace("__SERVICE_DISCLOSURE__", disclosure))
 
 
 def package_files(connector_source: str, publisher_email: str) -> dict[str, bytes]:
@@ -172,7 +210,7 @@ def package_files(connector_source: str, publisher_email: str) -> dict[str, byte
     first_prompt_en = "First show Data Fabric's static support catalog for databases, files, and SQL dialects, then check whether the connector is ready; if connected, list my visible data sources."
     plugin = {
         "name": "data-fabric-source-analysis",
-        "version": "1.0.1",
+        "version": "1.0.4",
         "description": "Data Fabric capability guidance, source discovery, SQL conversion, and governed read-only multi-source analysis.",
         "author": {"name": "RhinoLink Tech", "email": publisher_email},
         "agents": ["./agents/data-fabric-source-analyst.md"],
@@ -213,7 +251,7 @@ def package_files(connector_source: str, publisher_email: str) -> dict[str, byte
             "This Expert declares the WorkBuddy connector dependency `" + connector_source + "`. "
             "It can answer bundled product-capability questions before a live connection is available; caller-visible sources, schemas, and query results still require the user to approve connection and authorization. This package contains no credentials and does not deploy a service.\n"
         ).encode(),
-        "skills/data-fabric-expert/SKILL.md": expert_skill().encode(),
+        "skills/data-fabric-expert/SKILL.md": expert_skill(connector_source).encode(),
         "skills/data-fabric-expert/references/data-source-support.md": CAPABILITY_CATALOG.read_bytes(),
     }
     return files
@@ -223,7 +261,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Directory for data-fabric-workbuddy-expert.zip")
     parser.add_argument("--publisher-email", required=True, help="Monitored publisher contact shown to WorkBuddy reviewers")
-    parser.add_argument("--connector-source", default="data-fabric-selfhost", help="Already-listed WorkBuddy connector source required by this Expert")
+    parser.add_argument("--connector-source", default=ONLINE_CONNECTOR_SOURCE, help="Already-listed WorkBuddy connector source required by this Expert; defaults to the published online connector")
     args = parser.parse_args()
     publisher_email = validate_publisher_email(args.publisher_email)
     connector_source = validate_connector_source(args.connector_source)

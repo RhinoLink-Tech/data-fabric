@@ -30,14 +30,19 @@ python3 integrations/workbuddy/build_expert_package.py /tmp/data-fabric-workbudd
   --publisher-email your-publisher-contact@example.com
 ```
 
-The archive declares `data-fabric-selfhost` in `dependencies.connectors`.
-After both the connector and Expert have been approved and published under the
-same WorkBuddy organization, summoning the Expert presents WorkBuddy's native
-connector guidance before a conversation begins. WorkBuddy does not permit a
-standalone Skill to silently install a connector or approve authorization.
-Use `--connector-source` only when publishing against a different already
-listed connector source. The email is deliberately supplied at build time so
-the repository does not publish an unmonitored contact address.
+The Expert archive defaults to the published online connector
+`data-connection-analysis` in `dependencies.connectors`. It directs each user
+to authorize their own account for the RhinoLink-operated online service; the
+connector identity is not a shared user login. Only report sources actually
+returned for the current user, including any intentionally published read-only
+samples. WorkBuddy's native connector card still requires the user to approve
+connection and authorization; a standalone Skill cannot install a connector.
+
+For a separately published self-hosted Expert, pass
+`--connector-source data-fabric-selfhost` and verify that connector is available
+on the target WorkBuddy platform. Other already-listed sources may be supplied
+explicitly. Building a ZIP does not update a marketplace listing. The email is
+supplied at build time rather than hardcoded in the repository.
 
 For a Chinese first-use walkthrough, see [Quick Start](QUICKSTART-zh.md).
 
