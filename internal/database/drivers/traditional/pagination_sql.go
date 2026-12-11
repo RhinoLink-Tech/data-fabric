@@ -4,12 +4,24 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
+)
+
+// sqlDialect selects the quoting, comment and pagination keyword rules of one
+// server family.
+type sqlDialect int
+
+const (
+	postgresDialect sqlDialect = iota
+	mysqlDialect
+	oracleDialect
 )
 
 // paginationStatement removes one final terminator and detects pagination
 // keywords outside quoted text and comments. It does not validate read-only
 // semantics; that remains the caller's responsibility.
-func paginationStatement(query string, mysql bool) (string, bool, error) {
+func paginationStatement(query string, dialect sqlDialect) (string, bool, error) {
+	mysql := dialect == mysqlDialect
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return "", false, errors.New("batch pagination requires a statement")
@@ -47,7 +59,7 @@ func paginationStatement(query string, mysql bool) (string, bool, error) {
 			depth := 1
 			i += 2
 			for i < len(query) && depth > 0 {
-				if !mysql && i+1 < len(query) && query[i:i+2] == "/*" {
+				if dialect == postgresDialect && i+1 < len(query) && query[i:i+2] == "/*" {
 					depth++
 					i += 2
 				} else if i+1 < len(query) && query[i:i+2] == "*/" {
@@ -80,7 +92,8 @@ func paginationStatement(query string, mysql bool) (string, bool, error) {
 			i++
 			closed := false
 			for i < len(query) {
-				if query[i] == '\\' && i+1 < len(query) && (query[i+1] == quote || query[i+1] == '\\') {
+				// Oracle treats a backslash as an ordinary character.
+				if dialect != oracleDialect && query[i] == '\\' && i+1 < len(query) && (query[i+1] == quote || query[i+1] == '\\') {
 					// Escape behavior depends on server SQL modes. Refuse
 					// ambiguous quoting rather than misclassify a statement.
 					return "", false, errors.New("ambiguous SQL escape in batch pagination")
@@ -101,7 +114,7 @@ func paginationStatement(query string, mysql bool) (string, bool, error) {
 			}
 			continue
 		}
-		if !mysql && c == '$' {
+		if dialect == postgresDialect && c == '$' {
 			end := i + 1
 			for end < len(query) && (query[end] == '_' || query[end] >= 'a' && query[end] <= 'z' || query[end] >= 'A' && query[end] <= 'Z' || end > i+1 && query[end] >= '0' && query[end] <= '9') {
 				end++
@@ -123,7 +136,34 @@ func paginationStatement(query string, mysql bool) (string, bool, error) {
 				i++
 			}
 			word := query[start:i]
-			if strings.EqualFold(word, "LIMIT") || strings.EqualFold(word, "OFFSET") {
+			if dialect == oracleDialect && (strings.EqualFold(word, "Q") || strings.EqualFold(word, "NQ")) &&
+				i+1 < len(query) && query[i] == '\'' && !isPaginationSpace(query[i+1]) {
+				// Oracle alternative quoting: q'[...]', q'{...}', q'!...!' and similar.
+				closing, delimiterSize := utf8.DecodeRuneInString(query[i+1:])
+				if closing == utf8.RuneError && delimiterSize == 1 {
+					return "", false, errors.New("invalid SQL quote delimiter")
+				}
+				switch closing {
+				case '[':
+					closing = ']'
+				case '(':
+					closing = ')'
+				case '{':
+					closing = '}'
+				case '<':
+					closing = '>'
+				}
+				contentStart := i + 1 + delimiterSize
+				endDelimiter := string(closing) + "'"
+				closeAt := strings.Index(query[contentStart:], endDelimiter)
+				if closeAt < 0 {
+					return "", false, errors.New("unterminated SQL quote")
+				}
+				i = contentStart + closeAt + len(endDelimiter)
+				continue
+			}
+			if strings.EqualFold(word, "LIMIT") || strings.EqualFold(word, "OFFSET") ||
+				dialect == oracleDialect && strings.EqualFold(word, "FETCH") {
 				hasPage = true
 			}
 			continue
@@ -154,7 +194,11 @@ func isPaginationIdent(c byte) bool {
 }
 
 func paginateLimitOffset(query string, batchSize, offset int64, mysql bool) (string, error) {
-	normalized, paginated, err := paginationStatement(query, mysql)
+	dialect := postgresDialect
+	if mysql {
+		dialect = mysqlDialect
+	}
+	normalized, paginated, err := paginationStatement(query, dialect)
 	if err != nil {
 		return "", err
 	}

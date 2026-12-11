@@ -146,6 +146,43 @@ func TestOracleDriverContract(t *testing.T) {
 		if fmt.Sprint(ids) != "[2 3]" {
 			t.Fatalf("page = %v, want [2 3]", ids)
 		}
+
+		for _, tc := range []struct {
+			name   string
+			query  string
+			offset int64
+			want   string
+		}{
+			{"terminated first page", "SELECT ID FROM " + table + " ORDER BY ID; -- end", 0, "[1 2]"},
+			{"terminated continuation", "SELECT ID FROM " + table + " ORDER BY ID; -- end", 2, "[3 4]"},
+			{"multibyte quote delimiter", "SELECT ID FROM " + table + " WHERE q'\u00a7O'Reilly; FETCH\u00a7' = q'\u00a7O'Reilly; FETCH\u00a7' ORDER BY ID;", 0, "[1 2]"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				pageSQL, err := driver.ApplyBatchPagination(tc.query, 2, tc.offset)
+				if err != nil {
+					t.Fatalf("ApplyBatchPagination: %v", err)
+				}
+				pageRows, err := db.QueryContext(ctx, pageSQL)
+				if err != nil {
+					t.Fatalf("execute paginated query: %v", err)
+				}
+				defer pageRows.Close()
+				var pageIDs []int64
+				for pageRows.Next() {
+					var id int64
+					if err := pageRows.Scan(&id); err != nil {
+						t.Fatalf("scan paginated row: %v", err)
+					}
+					pageIDs = append(pageIDs, id)
+				}
+				if err := pageRows.Err(); err != nil {
+					t.Fatalf("read paginated rows: %v", err)
+				}
+				if got := fmt.Sprint(pageIDs); got != tc.want {
+					t.Fatalf("page = %s, want %s", got, tc.want)
+				}
+			})
+		}
 	})
 
 	t.Run("database errors are returned", func(t *testing.T) {
