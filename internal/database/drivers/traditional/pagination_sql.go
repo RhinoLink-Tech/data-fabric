@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // sqlDialect selects the quoting, comment and pagination keyword rules of one
@@ -138,7 +139,10 @@ func paginationStatement(query string, dialect sqlDialect) (string, bool, error)
 			if dialect == oracleDialect && (strings.EqualFold(word, "Q") || strings.EqualFold(word, "NQ")) &&
 				i+1 < len(query) && query[i] == '\'' && !isPaginationSpace(query[i+1]) {
 				// Oracle alternative quoting: q'[...]', q'{...}', q'!...!' and similar.
-				closing := query[i+1]
+				closing, delimiterSize := utf8.DecodeRuneInString(query[i+1:])
+				if closing == utf8.RuneError && delimiterSize == 1 {
+					return "", false, errors.New("invalid SQL quote delimiter")
+				}
 				switch closing {
 				case '[':
 					closing = ']'
@@ -149,11 +153,13 @@ func paginationStatement(query string, dialect sqlDialect) (string, bool, error)
 				case '<':
 					closing = '>'
 				}
-				closeAt := strings.Index(query[i+2:], string([]byte{closing, '\''}))
+				contentStart := i + 1 + delimiterSize
+				endDelimiter := string(closing) + "'"
+				closeAt := strings.Index(query[contentStart:], endDelimiter)
 				if closeAt < 0 {
 					return "", false, errors.New("unterminated SQL quote")
 				}
-				i += 2 + closeAt + 2
+				i = contentStart + closeAt + len(endDelimiter)
 				continue
 			}
 			if strings.EqualFold(word, "LIMIT") || strings.EqualFold(word, "OFFSET") ||
