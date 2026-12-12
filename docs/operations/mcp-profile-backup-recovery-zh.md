@@ -1,6 +1,6 @@
 # 自托管 MCP Profile 备份与恢复
 
-> **已发布的 Preview 压缩包：**Preview.1 和 Preview.2 随附的恢复工具未验证运行中的 API/MCP 凭证密钥环是否与备份的 `.env` 一致（[#522](https://github.com/RhinoLink-Tech/data-fabric/issues/522)）。Preview.3 已包含该凭证密钥环检查，但随附工具早于其自身源码压缩包的固定摘要记录。所有发布压缩包场景均应使用下方放在解压目录之外的当前工具。该工具已在[合成环境演练](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45110271796)中验证 preview.2 压缩包，也在另一项[恢复演练](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45561270179)中验证官方 Preview.3 压缩包和固定镜像。依赖备份前，请独立核对保留密钥并演练恢复。
+> **已发布的源码压缩包：**Preview.1 和 Preview.2 随附的恢复工具未验证运行中的 API/MCP 凭证密钥环是否与备份的 `.env` 一致（[#522](https://github.com/RhinoLink-Tech/data-fabric/issues/522)）。Preview.3 包含该检查，但随附工具早于其自身压缩包的身份记录；v2.1.0 正式版随附工具也早于该正式包的身份记录。请使用放在解压目录之外的新版工具。此前的合成恢复演练覆盖了 [Preview.2 压缩包](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45110271796)和 [Preview.3 压缩包及镜像](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45561270179)；v2.1.0 的源码包身份校验不等于完整备份恢复演练。依赖备份前，请独立核对保留密钥并演练恢复。
 
 本文覆盖当前单机 profile：MySQL 元数据库、固定身份的 Data Fabric 镜像、credential-vault keyring 和 OIDC 配置。操作时使用备份清单记录的不可变候选版本。流程不备份业务源数据库、查询结果、活动游标、日志或 TLS 私钥。
 
@@ -48,18 +48,18 @@ python3 scripts/mcp/recovery.py backup \
   --output "/mnt/encrypted-backups/data-fabric/profile-$(date -u +%Y%m%dT%H%M%SZ).age"
 ```
 
-### 另一种方式：已发布的 v2.1.0 Preview 源码压缩包
+### 另一种方式：已发布的 v2.1.0 源码压缩包
 
-压缩包安装请使用[本文档对应 revision 的当前 recovery.py](../../scripts/mcp/recovery.py)（打开链接后保存 Raw 文件），并放在**解压目录之外**。同时保留原始下载压缩包和解压后的文件。当前工具按精确 SHA-256 识别公开的 `v2.1.0-preview.1`、`v2.1.0-preview.2` 和 `v2.1.0-preview.3` 压缩包，并在停止服务或导出数据之前核对所有归档项目文件及其可执行位、发布镜像引用和镜像 revision。新部署应使用 Preview.3。文件被修改、缺失、指向符号链接，或压缩包、镜像不匹配时会停止；不要修改解压的发布文件。
+压缩包安装请使用[本文档对应 revision 的当前 recovery.py](../../scripts/mcp/recovery.py)（打开链接后保存 Raw 文件），并放在**解压目录之外**。同时保留原始下载压缩包和解压后的文件。新版工具按精确 SHA-256 识别公开的 `v2.1.0`、`v2.1.0-preview.1`、`v2.1.0-preview.2` 和 `v2.1.0-preview.3` 压缩包，并在停止服务或导出数据之前核对所有归档项目文件及其可执行位、发布镜像引用和镜像 revision。文件被修改、缺失、指向符号链接，或压缩包、镜像不匹配时会停止；不要修改解压的发布文件。
 
 ```bash
 export DF_RECOVERY_HELPER=/path/outside/the/extracted/tree/recovery.py
-export DF_RELEASE_ARCHIVE=/path/to/data-fabric-v2.1.0-preview.3-source.tar.gz
-export DF_SOURCE_ROOT=/path/to/data-fabric-v2.1.0-preview.3
+export DF_RELEASE_ARCHIVE=/path/to/data-fabric-v2.1.0-source.tar.gz
+export DF_SOURCE_ROOT=/path/to/data-fabric-v2.1.0
 python3 "$DF_RECOVERY_HELPER" backup \
   --directory "$DF_SOURCE_ROOT/deploy/mcp" \
   --release-source-archive "$DF_RELEASE_ARCHIVE" \
-  --project-name data-fabric-preview3 \
+  --project-name data-fabric-v210 \
   --recipient "$(cat /secure/recovery/data-fabric.recipients)" \
   --staging-dir /mnt/encrypted-staging/data-fabric \
   --output "/mnt/encrypted-backups/data-fabric/profile-$(date -u +%Y%m%dT%H%M%SZ).age"
@@ -108,7 +108,7 @@ python3 "$DF_RECOVERY_HELPER" restore \
   --archive /mnt/encrypted-backups/data-fabric/profile-20261108T000000Z.age \
   --identity-file /secure/recovery/data-fabric.agekey \
   --staging-dir /mnt/encrypted-staging/data-fabric \
-  --target-deploy-dir /path/to/fresh/data-fabric-v2.1.0-preview.3/deploy/mcp \
+  --target-deploy-dir /path/to/fresh/data-fabric-v2.1.0/deploy/mcp \
   --release-source-archive "$DF_RELEASE_ARCHIVE" \
   --project-name data-fabric-restore-20261108 \
   --api-port 18080 --mcp-port 18443

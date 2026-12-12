@@ -57,7 +57,9 @@ The maintainer approved v2.1.0-preview.1 and its linux/amd64, single-host MySQL 
 
 For a future container release, verify public visibility, source SHA, digest, SBOM, provenance, and the supported profile after the tag workflow publishes the image. Then dispatch the [published-image acceptance workflow](../.github/workflows/release-image-acceptance.yml) from that release tag with its exact tag@sha256 reference. Create the GitHub Release after that acceptance passes. The current Preview profile is linux/amd64 only.
 
-## Current candidate documents
+## Current and historical release documents
+
+- [v2.1.0 formal release and immutable artifacts](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.1.0) · [English installation](releases/v2.1.0-install.md) · [中文安装指南](releases/v2.1.0-install-zh.md)
 
 - [Next Preview preparation (unreleased)](releases/next-preview-preparation.md) · [中文准备记录](releases/next-preview-preparation-zh.md)
 

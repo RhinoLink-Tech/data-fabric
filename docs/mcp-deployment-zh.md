@@ -2,11 +2,11 @@
 
 英文完整指南：[Self-Hosted Remote MCP Deployment](mcp-deployment.md)。本文覆盖当前 MySQL 元数据库 + 远程 MCP 部署路径。
 
-这是当前的合成数据首次使用 profile，画像与边界见[首个采用者说明](product/first-adopter-profile.md)。该画像仍是假设；尚无外部团队评估或生产结论。
+这是合成数据首次使用 profile，画像与边界见[首个采用者说明](product/first-adopter-profile.md)。[#458](https://github.com/RhinoLink-Tech/data-fabric/issues/458) 已验收一轮外部团队评估；该画像对其他团队的适用性仍需验证，也不构成普遍生产结论。
 
-## 已发布的 Preview 镜像
+## 已发布的镜像
 
-从[GitHub Release](https://github.com/RhinoLink-Tech/data-fabric/releases)选择可用版本，并使用对应安装指南：[v2.1.0-preview.3](releases/v2.1.0-preview.3-install-zh.md) 或较早的 Preview。不同版本的验收证据不能直接互用，请以对应 Release 中的源码 SHA、digest 和记录为准。评估范围是一台 `linux/amd64` 主机，不承诺 HA、自动故障切换、响应时间 SLA 或原地升级。发布跟踪 [#442](https://github.com/RhinoLink-Tech/data-fabric/issues/442) 已于 2026-12-02 关闭；独立首次使用由 [#446](https://github.com/RhinoLink-Tech/data-fabric/issues/446) 跟踪，外部团队采用由 [#458](https://github.com/RhinoLink-Tech/data-fabric/issues/458) 跟踪。
+从[GitHub Release](https://github.com/RhinoLink-Tech/data-fabric/releases)选择可用版本，并使用对应指南：[v2.1.0](releases/v2.1.0-install-zh.md) 是正式版，[v2.1.0-preview.3](releases/v2.1.0-preview.3-install-zh.md) 是历史预览版。不同版本的验收证据不能直接互用，请以对应 Release 中的源码 SHA、digest 和记录为准。评估范围是一台 `linux/amd64` 主机，不承诺 HA、自动故障切换、响应时间 SLA 或原地升级。发布跟踪 #442 已于 2026-12-02 关闭；独立首次使用 [#446](https://github.com/RhinoLink-Tech/data-fabric/issues/446) 与外部团队采用 [#458](https://github.com/RhinoLink-Tech/data-fabric/issues/458) 已在各自记录的范围内验收。
 
 ## 当前部署拓扑
 
@@ -45,7 +45,7 @@ loopback 的 18180 端口；端口冲突时可传 `--api-port`，容器与网络
 此本地 profile 覆盖 release 镜像的 REST 与 MySQL 运行链路，但不覆盖
 OIDC/MCP、双副本或独立操作者演练，也不能替代
 [#446 的独立操作者演练](https://github.com/RhinoLink-Tech/data-fabric/issues/446)。
-发布镜像工作流、GHCR 匿名拉取和精确 digest 的 clean-runner 验收已通过；这些结果仍不能替代 #446 的两名独立操作者演练。
+该独立演练已在其记录范围内验收，不能由本地 profile 的结果代替。
 
 ## 前提
 

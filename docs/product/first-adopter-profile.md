@@ -1,6 +1,6 @@
 # First Adopter and Supported Profile
 
-**Status:** decision draft, reviewed 2026-11-12. The adopter, workflow, value and commercial path below remain hypotheses; no external team has validated them. The profile definition in [#454](https://github.com/RhinoLink-Tech/data-fabric/issues/454) is complete. Accountable repository maintainer: [@LuckyCaptain-go](https://github.com/LuckyCaptain-go). Approval to contact participants and external evaluation are still pending.
+**Status:** the adopter profile in [#454](https://github.com/RhinoLink-Tech/data-fabric/issues/454) is defined. The maintainer accepted a completed external-team evaluation in [#458](https://github.com/RhinoLink-Tech/data-fabric/issues/458); detailed evidence is held privately. The broader adopter, workflow and value hypotheses below still need further validation. Commercial validation was deferred in [#459](https://github.com/RhinoLink-Tech/data-fabric/issues/459). Accountable repository maintainer: [@LuckyCaptain-go](https://github.com/LuckyCaptain-go).
 
 ## Product statement
 
@@ -34,18 +34,18 @@ The first product profile deliberately excludes cross-source joins, write access
 
 | Dimension | Proposed first profile | Current evidence and limitation |
 | --- | --- | --- |
-| Gateway release | The **v2.1.0-preview.3** profile is published for one `linux/amd64` host. Preview makes no external-fit, HA, SLA or production-capacity claim. Promote to **Stable** only after the documented support/upgrade gates and the external-fit rule (at least two of three qualified team evaluations meet the continue criteria) pass. | The latest stable release is source v2.0.0; v2.1.0-preview.3 was published on 2026-11-25. Its public GHCR image index is pinned to source SHA `2b2a218b209edb7d67ef02b4762d195f0622cd3c` and digest `sha256:0c5ada5c16f9a411ecc80f8fd1635733ab7e88cb5f2bdc2d74f27b54ca6278af`. Published-image provenance and clean-runner acceptance passed, and release tracking #442 closed on 2026-12-02; independent external use is not yet established under #446 and #458. The default MySQL metadata and sample-source images are pinned to MySQL 8.4.13 digests in the Compose profile. |
-| Metadata | MySQL 8.4.13; the default Compose profile pins the metadata and sample-source images by digest. | The configured immutable reference is mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7. Recheck the exact platform manifest at publication. The optional PostgreSQL profile is separate and is not part of this Preview. |
+| Gateway release | Formal **v2.1.0** is published for one `linux/amd64` host. This does not promise HA, SLA, production capacity or universal external fit. | The [release](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.1.0) records source SHA `4021936f37a635491a223e0a823dcb234e0bb0aa`, image digest `sha256:e272299b8514c668172ec7cef8d00e07d7725e186bca2751683dec41edbe67ae`, exact-source CI and published-image acceptance. Release tracking #442 is closed; #446 and #458 have accepted evidence within their recorded scopes. |
+| Metadata | MySQL 8.4.13; the default Compose profile pins the metadata and sample-source images by digest. | The configured immutable reference is mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7. The optional PostgreSQL source profile is configured separately. |
 | First query source | MySQL 8.4.13, one source, one read-only database user with only the required `SELECT` privilege. | The support catalog records a live contract for MySQL 8.4.13. It also records MySQL 8.0.46; no other MySQL version is implied. |
 | Optional second source profile | PostgreSQL 17.11 or 18.6, one source at a time, with a read-only role. | Both exact versions appear in the source support catalog. The current PostgreSQL Compose override uses the moving `postgres:18` tag and must be pinned before a release promise. |
 | Operations | One Compose deployment, one API process and one MCP process sharing MySQL metadata; no replicas. API remains loopback-bound; MCP uses Streamable HTTP over TLS. | Owner-bound query cursors are process-local and are lost on owner restart. Routing does not provide failover. Persist the credential keyring across restart and backup. |
-| Capacity and returned results | Each API and MCP process independently allows 4 active query/stream reservations total and 2 per validated tenant. A query has a 64 MiB returned-result budget; the default SQL connection pool permits at most 10 open connections per source and process. | Defaults match the current #441 four-way/two-tenant synthetic profile and were wired by PR #476. Limits are process-local and do not create a cluster-wide tenant quota. The three-row fixture did not test results near 64 MiB, and no CPU/memory cgroup envelope has been measured. Treat the returned-result budget as an output bound, not a process-heap or source-scan bound; see [observability guidance](../observability.md#current-query-and-cursor-capacity). |
+| Capacity and returned results | Each API and MCP process independently allows 4 active query/stream reservations total and 2 per validated tenant. A query has a 64 MiB returned-result budget; the default SQL connection pool permits at most 10 open connections per source and process. | Limits are process-local and do not create a cluster-wide tenant quota. The historical [resource envelope](../performance/resource-envelope.md) measured a bounded synthetic profile with gateway cgroup limits; it is not a whole-deployment or production guarantee. The returned-result budget does not bound process heap or source scans; see [observability guidance](../observability.md#current-query-and-cursor-capacity). |
 | Identity | REST management uses the configured HS256 bearer token. Remote MCP uses an externally issued OIDC-signed JWT with configured issuer, audience and scope. Map both paths to the intended tenant/principal; do not use admin identity for normal query work. | The quickstart does not run an identity provider or mint the OIDC token. REST and MCP have distinct token setup. Opaque tokens and ID tokens are not accepted by remote MCP. |
 | Client | One REST consumer and one MCP Streamable HTTP client. Use the documented Claude Code flow for the MCP rehearsal; record its exact version. | No model vendor is required for deterministic SQL acceptance. An actual AI task must separately record client, model and prompt versions. |
 | Operations and support | Follow the versioned installation, upgrade, key backup and recovery procedure. Use GitHub Discussions for usage questions, issue forms for reproducible bugs, and private vulnerability reporting for security issues. | The project is community-maintained and publishes no response-time SLA. Current support and security policy do not promise older-release support. |
 | SQL and source limits | Read-only operations in the listed connector contract; expect a documented SQL compatibility subset. | A registered connector is not a verified version. See [source support](../data-source-support.md), [read-only behavior](../readonly-access.md), [deployment guide](../mcp-deployment.md) and [known runtime limits](../roadmap.md#current-operating-limits). |
 
-The Preview package, public image, provenance and exact-digest clean-runner acceptance are complete. Release tracking #442 closed on 2026-12-02; #446 tracks the separate two-operator first-use rehearsal and #458 tracks external-team adoption. Keep the support catalog as the authority for exact connector evidence.
+The formal release includes a public image, provenance and exact-digest clean-runner acceptance. Release tracking #442 closed on 2026-12-02; the separate first-use rehearsal #446 and external-team evaluation #458 are accepted with the limits recorded in those issues. Keep the support catalog as the authority for exact connector evidence.
 
 ## Alternatives on the same task
 
@@ -61,7 +61,7 @@ Compare identical source version, data slice, task, expected result, allowed and
 
 ## Proposed evaluation rules
 
-These thresholds are recommendations for maintainer approval before any external evaluation. They are not measured results or an SLA.
+These thresholds are proposals for future evaluation and require agreement before a new run. They are not measured results, a retrospective acceptance rule, or an SLA.
 
 **Task success for one evaluation:**
 
@@ -90,21 +90,21 @@ The first goal is repeatable open-source adoption: clear supported scope, a pinn
 
 | Decision | Current answer | Evidence / next gate |
 | --- | --- | --- |
-| First adopter | Platform/data team operating multiple internal applications over a governed relational source (hypothesis) | Maintainer approval, then external research through #454 |
+| First adopter | Platform/data team operating multiple internal applications over a governed relational source (hypothesis) | Profile defined in #454; assess applicability to further teams separately |
 | First task | One read-only order-status query reused across REST and MCP | Synthetic fixture documented in `docs/mcp-deployment.md`; replace only with an approved pilot task |
 | Primary source | MySQL 8.4.13 | Exact driver contract in [source support](../data-source-support.md); pin metadata and source image digests in #442 |
-| Product status | v2.1.0-preview.3 is the published installable Preview; no hard memory or production-capacity claim | #440 docs, #441 baseline, #442 release tracking, #445 diagnostics, #451 admission/resource evidence and #452 recovery are complete; #446 remains open for independent operator rehearsal and #458 for external-team adoption |
+| Product status | v2.1.0 is the formal single-host release; no general memory or production-capacity promise | #440 docs, #441 baseline, #442 release tracking, #445 diagnostics, #451 resource evidence and #452 recovery are complete; #446 and #458 are accepted within their recorded scopes |
 | Architecture changes | No new storage backend or combined REST/MCP process yet | Consider #443/#444 only if measured onboarding, resource or operations evidence calls for it |
-| Model/connector expansion | No model ranking or broad connector promise | #456 model evaluation and additional source versions require a defined task and owner evidence |
-| External adoption | Not started; no participant evidence | Proposed recruitment action: maintainer to invite three qualified platform/data teams to a short task-baseline rehearsal after approving this profile. Accountable: @LuckyCaptain-go. Status: pending approval; no outreach has been made. |
-| Commercialization | Unknown; paid support/managed operations is only a hypothesis | #458 adoption and #459 support/economics follow task evidence; no pricing decision |
+| Model/connector expansion | No model ranking or broad connector promise | #456's release gate was accepted on redacted external-review evidence; further model and source/version claims need their own evidence |
+| External adoption | One evaluation is accepted by the maintainer under #458 | Participant and operational details remain in approved private storage; the public record is not a broad adoption benchmark |
+| Commercialization | Paid support/managed operations remains a hypothesis | #459 records a Change/defer decision; no offer, buyer response, sale or SLA is claimed |
 
 ### Evidence separation
 
 - #441's local REST/MCP timing and synthetic acceptance are engineering reference evidence, not customer value, model quality, production capacity or adoption.
 - The current source catalog marks exact end-to-end contracts; do not turn implementation-present or experimental entries into product promises.
-- v2.0.0 remains the latest stable source release. The v2.1.0-preview.3 pre-release has a public, digest-pinned container image; it is not a stable or production-readiness claim.
-- No external participant, customer outcome, support cost, budget commitment or sale is recorded in this document.
+- v2.1.0 is the formal release; its single-host profile does not establish universal production readiness or an SLA.
+- #458 records the maintainer's external-team acceptance without publishing participant or operational details. No support cost, budget commitment or sale is recorded in this document.
 
 ## Related work
 

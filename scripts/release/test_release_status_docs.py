@@ -34,13 +34,36 @@ class ReleaseStatusDocumentationTests(unittest.TestCase):
                 for phrase in stale:
                     self.assertNotIn(phrase, contents)
 
-    def test_roadmap_points_to_current_preview_and_pending_evidence(self):
+    def test_roadmap_points_to_formal_release_and_recorded_evidence(self):
         roadmap = (ROOT / "docs/roadmap.md").read_text(encoding="utf-8")
+        self.assertIn("releases/tag/v2.1.0)", roadmap)
         self.assertIn("v2.1.0-preview.3", roadmap)
         self.assertIn("#442 closed on 2026-12-02", roadmap)
         self.assertIn("#446", roadmap)
         self.assertNotIn("#446 remains open", roadmap)
         self.assertIn("#458", roadmap)
+        self.assertNotIn("Stable remains v2.0.0", roadmap)
+
+    def test_formal_install_guides_are_discoverable_in_both_languages(self):
+        entry_points = (
+            ("README.md", "docs/releases/v2.1.0-install.md"),
+            ("README_zh.md", "docs/releases/v2.1.0-install-zh.md"),
+            ("docs/mcp-deployment.md", "releases/v2.1.0-install.md"),
+            ("docs/mcp-deployment-zh.md", "releases/v2.1.0-install-zh.md"),
+        )
+        for document, link in entry_points:
+            with self.subTest(document=document):
+                path = ROOT / document
+                self.assertIn(f"]({link})", path.read_text(encoding="utf-8"))
+                self.assertTrue((path.parent / link).is_file())
+
+    def test_current_first_adopter_profile_does_not_deny_accepted_evidence(self):
+        profile = (ROOT / "docs/product/first-adopter-profile.md").read_text(encoding="utf-8")
+        self.assertIn("releases/tag/v2.1.0", profile)
+        self.assertIn("#458", profile)
+        self.assertNotIn("no external team has validated", profile)
+        self.assertNotIn("#446 remains open", profile)
+        self.assertNotIn("v2.0.0 remains the latest stable", profile)
 
     def test_roadmap_records_m4_terminal_boundaries_without_false_claims(self):
         roadmap = (ROOT / "docs/roadmap.md").read_text(encoding="utf-8")
