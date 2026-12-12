@@ -45,6 +45,17 @@ gh release download "$VERSION" --repo RhinoLink-Tech/data-fabric \
 
 The checksum validates the **source archive**, not the container image. Compare the digest with the reviewed release record. A missing or changed archive must fail; stop if any check fails.
 
+### Gate archive-based recovery for each new release
+
+Archive users need an independently verified source archive, matching image and updated recovery helper. Adding an archive's final digest into a helper **inside that same archive** changes the archive bytes, so a published archive cannot acquire its own new allowlist entry retroactively. Do not edit the extracted release files or relabel an earlier archive as the new version.
+
+1. Freeze the exact candidate, tag and release profile. Build the source archive from that tag, calculate and verify its SHA-256, and record the exact source revision, archive root and immutable image `tag@sha256`. A pushed tag can trigger a publicly visible image even while the GitHub Release is a draft.
+2. Before promising archive-based recovery, add that exact identity to the current external [`RELEASE_SOURCE_ARCHIVES`](../scripts/mcp/recovery.py), the [published recovery acceptance catalog](../deploy/mcp/reference/recovery_acceptance.go) and the workflow's supported release choices. Review and merge this helper update separately; it does not change the tagged archive.
+3. With the **actual** draft or published archive, run checksum and extracted-file identity checks, rejection tests for altered or mismatched inputs, and the isolated [published archive/image recovery workflow](../.github/workflows/recovery-acceptance.yml). Confirm the workflow can read draft assets with its authorized token; if not, resolve the access path and record the limitation rather than claiming a pass. Keep the exact candidate SHA, image and run links with the release evidence.
+4. Link the matching installation guide and the updated helper **outside the extracted archive** from the release notes. Disclose that the helper bundled in the archive does not contain its own final archive identity. Rehearsal against synthetic data is not a guarantee for an adopter's backup, keys or production recovery time.
+
+If archive-based recovery is not available at publication, say so explicitly in the release and installation guidance and provide the supported exact-revision Git-checkout path. Never bypass the checksum, file, revision or image checks to make an unknown archive appear supported.
+
 ## Container images
 
 The tag-gated `publish-container.yml` workflow builds one `linux/amd64` GHCR image from an annotated semver tag on master. Before building, it requires a successful Go CI push run for the exact SHA with successful affected-contract selection, unit/build, PostgreSQL/MySQL reference contracts, and public REST/MCP acceptance. It rejects an existing version or source tag, publishes version and source-SHA tags, and attaches BuildKit SBOM and max-mode provenance. The workflow summary records the source SHA and immutable `tag@sha256` reference. Pull requests do not publish images.
@@ -60,6 +71,8 @@ For a future container release, verify public visibility, source SHA, digest, SB
 ## Current and historical release documents
 
 - [v2.1.0 formal release and immutable artifacts](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.1.0) · [English installation](releases/v2.1.0-install.md) · [中文安装指南](releases/v2.1.0-install-zh.md)
+
+- [Next patch preparation (not a release)](releases/next-patch-preparation.md) · [中文准备说明](releases/next-patch-preparation-zh.md)
 
 - [Historical next-Preview preparation, 2026-11-20](releases/next-preview-preparation.md) · [中文准备记录](releases/next-preview-preparation-zh.md)
 
