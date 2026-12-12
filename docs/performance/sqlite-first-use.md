@@ -36,6 +36,10 @@ docker compose --project-name data-fabric-sqlite down
 
 Do not add `--volumes` unless intentionally discarding the metadata. See the [prototype backup and restore procedure](sqlite-metadata-prototype.md#experimental-backup-and-restore); store snapshots and key backups separately from the live volume. The remote CI acceptance exercises a synthetic PostgreSQL source, TLS MCP, cross-tenant denial, snapshot restore and restart; it does not establish all database, client, platform or disaster-recovery behavior.
 
+## Synthetic OIDC runtime acceptance
+
+A separate [source-runtime acceptance test](../../cmd/server/sqlite_runtime_oidc_test.go) uses a temporary HTTPS issuer and signed synthetic tokens with debug-mode SQLite and TLS MCP. It checks an authorized query, invalid or missing tokens, cross-tenant denial, and a query after restart. This does not change the local Compose profile, establish a WorkBuddy or Codex login flow, or make SQLite a supported production deployment.
+
 ## CI-only resource evidence
 
 The [SQLite candidate workflow](../../.github/workflows/sqlite-metadata-prototype.yml) builds the SQLite/Core, Core/MySQL and full gateway images from the same source revision. Its isolated first-use test records the cached-image Compose readiness duration and Docker statistics for the two SQLite gateway containers after readiness and again after synthetic REST/MCP queries and a denied cross-tenant request. Readiness excludes image download/build, initialization and human setup. On the same runner, a separate disposable Core/MySQL reference profile records its component-level Docker statistics and public smoke outcomes. The workflow artifact retains the image identities, size records and raw logs.

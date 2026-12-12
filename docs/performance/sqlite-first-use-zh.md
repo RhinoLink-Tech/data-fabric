@@ -36,6 +36,10 @@ docker compose --project-name data-fabric-sqlite down
 
 除非明确要丢弃元数据，否则不要加 `--volumes`。备份恢复参见[原型说明](sqlite-metadata-prototype-zh.md#实验性备份与恢复)，并将快照和密钥备份与运行卷分开保存。远端 CI 验证合成 PostgreSQL、TLS MCP、跨租户拒绝、快照恢复和重启；它不代表所有数据库、客户端、平台或灾难恢复场景均已验证。
 
+## 合成 OIDC 运行时验收
+
+独立的[源码运行时验收测试](../../cmd/server/sqlite_runtime_oidc_test.go)使用临时 HTTPS 身份签发服务和合成签名令牌，验证调试模式 SQLite 与 TLS MCP：覆盖授权查询、缺失或无效令牌、跨租户拒绝，以及重启后查询。该测试不会改变本地 Compose 配置，也不能证明 WorkBuddy 或 Codex 登录流程可用，更不代表 SQLite 已成为受支持的生产部署。
+
 ## 仅用于 CI 的资源证据
 
 [SQLite 候选工作流](../../.github/workflows/sqlite-metadata-prototype.yml)从同一源码版本构建 SQLite/Core、Core/MySQL 和完整网关镜像。隔离的首次使用测试会记录镜像已缓存时 Compose 启动到就绪的耗时，并分别在服务就绪后、完成合成 REST/MCP 查询和跨租户拒绝后，记录两个 SQLite 网关容器的 Docker 统计；就绪耗时不包括下载、构建、初始化或人工配置。同一台运行器还会启动独立的 Core/MySQL 参考配置，记录各组件的 Docker 统计和公开接口冒烟结果。工作流制品保留镜像身份、体积和原始日志。
