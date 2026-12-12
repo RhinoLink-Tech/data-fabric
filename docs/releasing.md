@@ -20,8 +20,8 @@ The Go workflow checks pull requests and pushes to master. The `publish-containe
 6. Review the source, binary, and container artifact inventory and attach applicable license materials. Follow the [release artifact provenance checklist](operations/release-artifact-provenance.md) and the [container image provenance and registry-boundary inventory](security/container-image-provenance.md). Do not infer a third-party image license or redistribution right from its registry name.
 7. From the exact reviewed SHA, prepare the selected artifacts and record SHA-256 checksums. The source archive must contain LICENSE and THIRD_PARTY_NOTICES.md. Generate its checksum with `scripts/release/source_archive_checksum.sh /path/to/data-fabric-vX.Y.Z-source.tar.gz`: the adjacent `.sha256` records the archive basename, so it checks the downloaded file instead of a build-host path.
 8. Create and push an annotated tag, for example git tag -a vX.Y.Z -m "Release vX.Y.Z" and git push origin vX.Y.Z.
-9. Create a GitHub Release with highlights, fixes, known limitations, the upgrade guide, changelog link, source commit, and checksums.
-10. Verify the release page and tag point to the intended master commit and the downloadable source archive contains the required license materials. Before publication, upload the archive and checksum to the draft release and verify the downloaded pair from a fresh directory using the procedure below; repeat the download check after publication.
+9. Create a **draft** GitHub Release with highlights, fixes, known limitations, the upgrade guide, changelog link, source commit, and checksums. Do not publish it until exact-image acceptance and the archive-recovery gate or its explicit unsupported boundary are recorded.
+10. Verify the release page and tag point to the intended master commit and the downloadable source archive contains the required license materials. Upload the archive and checksum to the draft and verify the downloaded pair from a fresh directory using the procedure below; publish only after the release gates pass, then repeat the download check.
 
 ### Verify the downloadable source archive
 
