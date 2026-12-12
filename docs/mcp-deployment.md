@@ -13,15 +13,15 @@ For using MCP locally next to your editor instead, read
 [Local stdio vs remote Streamable HTTP](#local-stdio-vs-remote-streamable-http)
 first — the quickstart below is the remote path.
 
-This is the current synthetic first-use profile linked from the [first-adopter brief](product/first-adopter-profile.md). The brief remains a hypothesis: no external team evaluation or production claim is recorded.
+This is the synthetic first-use profile linked from the [first-adopter brief](product/first-adopter-profile.md). Its positioning remains a hypothesis beyond the external-team evaluation accepted in [#458](https://github.com/RhinoLink-Tech/data-fabric/issues/458); that acceptance is not a general production claim.
 
-## Published Preview images
+## Published release images
 
-Choose an available [GitHub Release](https://github.com/RhinoLink-Tech/data-fabric/releases) and its matching installation guide: [v2.1.0-preview.3](releases/v2.1.0-preview.3-install.md) or an earlier Preview. Use the source SHA, digest and acceptance evidence recorded for the version you select; evidence does not automatically transfer between versions. The evaluated profile is one `linux/amd64` host without an HA, automatic failover, response-time SLA or in-place upgrade promise. Release tracking [#442](https://github.com/RhinoLink-Tech/data-fabric/issues/442) closed on 2026-12-02; independent first-use remains open under [#446](https://github.com/RhinoLink-Tech/data-fabric/issues/446), while external-team adoption remains open under [#458](https://github.com/RhinoLink-Tech/data-fabric/issues/458).
+Choose an available [GitHub Release](https://github.com/RhinoLink-Tech/data-fabric/releases) and its matching guide: [v2.1.0](releases/v2.1.0-install.md) is the formal release; [v2.1.0-preview.3](releases/v2.1.0-preview.3-install.md) is a historical Preview. Use the source SHA, digest and acceptance evidence recorded for the version you select; evidence does not automatically transfer between versions. The evaluated profile is one `linux/amd64` host without an HA, automatic failover, response-time SLA or in-place upgrade promise. Release tracking [#442](https://github.com/RhinoLink-Tech/data-fabric/issues/442) closed on 2026-12-02; independent first use [#446](https://github.com/RhinoLink-Tech/data-fabric/issues/446) and external-team adoption [#458](https://github.com/RhinoLink-Tech/data-fabric/issues/458) are accepted within their recorded scopes.
 
 ## What gets deployed
 
-When run from a Git checkout, the initializer records the checkout SHA in `.env`; local Compose builds label the image with that revision so a recovery manifest can bind source and image identity. Source archives are initially marked unknown; supported release archives can be verified with the updated [backup and recovery helper](operations/mcp-profile-backup-recovery.md#alternative-the-published-v210-preview1-source-archive). The source-build Compose profile in [`deploy/mcp/`](../deploy/mcp/) builds one
+When run from a Git checkout, the initializer records the checkout SHA in `.env`; local Compose builds label the image with that revision so a recovery manifest can bind source and image identity. Source archives are initially marked unknown; supported release archives can be verified with the updated [backup and recovery helper](operations/mcp-profile-backup-recovery.md). The source-build Compose profile in [`deploy/mcp/`](../deploy/mcp/) builds one
 image from the repository `Dockerfile`; the release overlay pulls an immutable
 image digest. Both profiles run four services on a private network. The
 gateway runs either the HTTP API or MCP in a given process — never both — so
@@ -318,7 +318,7 @@ The source-build quickstart above remains useful for contributors. The release p
 
 The release overlay removes the Compose build definition and always pulls the selected image. Use only the version and digest recorded by the successful tag workflow and matching GitHub Release; the placeholder above is not a usable image reference. If that release record is not available, continue using the source-build quickstart.
 
-**Historical preview.1 publication (2026-11-11):** `v2.1.0-preview.1` is available from the public GHCR package at `ghcr.io/rhinolink-tech/data-fabric:v2.1.0-preview.1@sha256:7d47073fe806879968ed3c66f9d3b2b7b7a2020f419738c2cbb1b89d58f1ebbf`. The matching [GitHub Release](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.1.0-preview.1) records the source revision, digest, provenance and clean-runner acceptance. Release tracking #442 closed on 2026-12-02; the remaining independent first-use and external-team evidence is tracked by #446 and #458. The Preview scope and limitations above still apply.
+**Historical preview.1 publication (2026-11-11):** `v2.1.0-preview.1` is available from the public GHCR package at `ghcr.io/rhinolink-tech/data-fabric:v2.1.0-preview.1@sha256:7d47073fe806879968ed3c66f9d3b2b7b7a2020f419738c2cbb1b89d58f1ebbf`. Its [GitHub Release](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.1.0-preview.1) records that historical artifact and its acceptance. The later #446 and #458 acceptances do not change the scope of this older Preview.
 
 ## PostgreSQL sample source variant
 

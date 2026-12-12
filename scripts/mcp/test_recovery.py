@@ -14,6 +14,18 @@ import recovery
 
 
 class PublishedReleaseCatalogTests(unittest.TestCase):
+    def test_stable_v210_identity_is_explicitly_allowlisted(self):
+        release = recovery.RELEASE_SOURCE_ARCHIVES[
+            "4a07f7fdddda5586ef3d1f6a99d7e522e742459ed12dde3315da222c2f84be34"
+        ]
+        self.assertEqual(release["root"], "data-fabric-v2.1.0")
+        self.assertEqual(release["revision"], "4021936f37a635491a223e0a823dcb234e0bb0aa")
+        self.assertEqual(
+            release["image"],
+            "ghcr.io/rhinolink-tech/data-fabric:v2.1.0@sha256:"
+            "e272299b8514c668172ec7cef8d00e07d7725e186bca2751683dec41edbe67ae",
+        )
+
     def test_preview3_identity_is_explicitly_allowlisted(self):
         release = recovery.RELEASE_SOURCE_ARCHIVES[
             "ebb4a0ef456447f90ae3b1f1d3fe3d2719785974fc82a746a2e2278dae8da0c1"

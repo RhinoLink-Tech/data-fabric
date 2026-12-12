@@ -90,7 +90,7 @@ Pass `sourceDialect` to translate inside the [compatibility matrix](SQL_TRANSLAT
 
 ## Quick Start
 
-Choose a [published versioned release](https://github.com/RhinoLink-Tech/data-fabric/releases) and its matching digest-pinned `linux/amd64` installation guide. Use only the version and immutable image digest recorded by that Release; the release page is the source of truth for its artifact set. The source-build path remains available for contributors.
+Choose a [published versioned release](https://github.com/RhinoLink-Tech/data-fabric/releases) and its matching digest-pinned `linux/amd64` installation guide. For the current v2.1.0 release, follow the [step-by-step installation guide](docs/releases/v2.1.0-install.md). Use only the version and immutable image digest recorded by that Release; the release page is the source of truth for its artifact set. The source-build path remains available for contributors.
 
 The sample profile uses MySQL metadata and separate REST and MCP processes. Its seeded data is synthetic. It demonstrates the documented path; it does not establish external adoption, production capacity, or an SLA. See the [first-adopter profile](docs/product/first-adopter-profile.md), [connector support catalog](docs/data-source-support.md), and [current operating limits](docs/roadmap.md#current-operating-limits) for the scope and open evidence.
 

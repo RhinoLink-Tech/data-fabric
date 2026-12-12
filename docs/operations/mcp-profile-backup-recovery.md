@@ -1,6 +1,6 @@
 # Self-Hosted MCP Profile Backup and Recovery
 
-> **Published Preview archives:** the helpers bundled in Preview.1 and Preview.2 do not verify that running API/MCP credential keyrings match the `.env` being archived ([#522](https://github.com/RhinoLink-Tech/data-fabric/issues/522)). Preview.3 includes that credential-keyring check, but its bundled helper predates the fixed record for its own source archive. For every published archive, use the current helper below from outside the extracted archive. It verified the Preview.2 archive in a [synthetic rehearsal](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45110271796), and verified the published Preview.3 archive and immutable image in a [separate recovery rehearsal](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45561270179). Independently rehearse recovery and verify retained keys before relying on a backup.
+> **Published source archives:** the helpers bundled in Preview.1 and Preview.2 do not verify that running API/MCP credential keyrings match the `.env` being archived ([#522](https://github.com/RhinoLink-Tech/data-fabric/issues/522)). Preview.3 includes that check, but its bundled helper predates its own archive identity. The v2.1.0 formal release's bundled helper also predates its archive identity. For these archives use the updated helper from outside the extracted archive. Synthetic rehearsals covered the [Preview.2 archive](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45110271796), [Preview.3 archive and image](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45561270179), and [v2.1.0 archive and image](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/48915178640/job/150440267927) with PR candidate `84fa8813`. These do not validate your deployment: independently rehearse recovery and verify retained keys before relying on a backup.
 
 This runbook covers the current single-host profile: MySQL metadata, a pinned Data Fabric image, the credential-vault keyring and the OIDC configuration. Use it with the immutable candidate recorded in the backup manifest. It does not back up business-source databases, query results, live cursors, logs or the TLS private key.
 
@@ -48,18 +48,18 @@ python3 scripts/mcp/recovery.py backup \
   --output "/mnt/encrypted-backups/data-fabric/profile-$(date -u +%Y%m%dT%H%M%SZ).age"
 ```
 
-### Alternative: a published v2.1.0 Preview source archive
+### Alternative: a published v2.1.0 source archive
 
-For an archive installation, obtain the [current recovery.py from this documentation revision](../../scripts/mcp/recovery.py) (open the link and save its Raw file) **outside** the extracted source directory. Keep the original downloaded source archive as well as the extracted files. The current helper recognizes the published `v2.1.0-preview.1`, `v2.1.0-preview.2`, and `v2.1.0-preview.3` archives by their exact SHA-256; it verifies every archived project file and executable bit, the release image reference, and the image revision before it stops services or dumps data. Use Preview.3 for a new deployment. Modified, missing, symlinked, unknown, or mismatched inputs fail closed. Do not edit the extracted release files.
+For an archive installation, obtain the [current recovery.py from this documentation revision](../../scripts/mcp/recovery.py) (open the link and save its Raw file) **outside** the extracted source directory. Keep the original downloaded source archive as well as the extracted files. This helper recognizes the published `v2.1.0`, `v2.1.0-preview.1`, `v2.1.0-preview.2`, and `v2.1.0-preview.3` archives by their exact SHA-256; it verifies every archived project file and executable bit, the release image reference, and the image revision before it stops services or dumps data. Modified, missing, symlinked, unknown, or mismatched inputs fail closed. Do not edit the extracted release files.
 
 ```bash
 export DF_RECOVERY_HELPER=/path/outside/the/extracted/tree/recovery.py
-export DF_RELEASE_ARCHIVE=/path/to/data-fabric-v2.1.0-preview.3-source.tar.gz
-export DF_SOURCE_ROOT=/path/to/data-fabric-v2.1.0-preview.3
+export DF_RELEASE_ARCHIVE=/path/to/data-fabric-v2.1.0-source.tar.gz
+export DF_SOURCE_ROOT=/path/to/data-fabric-v2.1.0
 python3 "$DF_RECOVERY_HELPER" backup \
   --directory "$DF_SOURCE_ROOT/deploy/mcp" \
   --release-source-archive "$DF_RELEASE_ARCHIVE" \
-  --project-name data-fabric-preview3 \
+  --project-name data-fabric-v210 \
   --recipient "$(cat /secure/recovery/data-fabric.recipients)" \
   --staging-dir /mnt/encrypted-staging/data-fabric \
   --output "/mnt/encrypted-backups/data-fabric/profile-$(date -u +%Y%m%dT%H%M%SZ).age"
@@ -120,7 +120,7 @@ python3 "$DF_RECOVERY_HELPER" restore \
   --archive /mnt/encrypted-backups/data-fabric/profile-20261108T000000Z.age \
   --identity-file /secure/recovery/data-fabric.agekey \
   --staging-dir /mnt/encrypted-staging/data-fabric \
-  --target-deploy-dir /path/to/fresh/data-fabric-v2.1.0-preview.3/deploy/mcp \
+  --target-deploy-dir /path/to/fresh/data-fabric-v2.1.0/deploy/mcp \
   --release-source-archive "$DF_RELEASE_ARCHIVE" \
   --project-name data-fabric-restore-20261108 \
   --api-port 18080 --mcp-port 18443

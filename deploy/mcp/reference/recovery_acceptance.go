@@ -62,6 +62,12 @@ type PublishedRelease struct {
 }
 
 var publishedReleases = map[string]PublishedRelease{
+	"v2.1.0": {
+		Tag:        "v2.1.0",
+		ArchiveSHA: "4a07f7fdddda5586ef3d1f6a99d7e522e742459ed12dde3315da222c2f84be34",
+		SourceSHA:  "4021936f37a635491a223e0a823dcb234e0bb0aa",
+		Image:      "ghcr.io/rhinolink-tech/data-fabric:v2.1.0@sha256:e272299b8514c668172ec7cef8d00e07d7725e186bca2751683dec41edbe67ae",
+	},
 	"v2.1.0-preview.2": {
 		Tag:                         "v2.1.0-preview.2",
 		ArchiveSHA:                  "111cb47df04b1b30abbf714e8bcf71660441aa9ad80426849a1138efe3b7be75",
