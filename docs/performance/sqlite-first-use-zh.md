@@ -36,6 +36,18 @@ docker compose --project-name data-fabric-sqlite down
 
 除非明确要丢弃元数据，否则不要加 `--volumes`。备份恢复参见[原型说明](sqlite-metadata-prototype-zh.md#实验性备份与恢复)，并将快照和密钥备份与运行卷分开保存。远端 CI 验证合成 PostgreSQL、TLS MCP、跨租户拒绝、快照恢复和重启；它不代表所有数据库、客户端、平台或灾难恢复场景均已验证。
 
+## 仅用于 CI 的资源证据
+
+[SQLite 候选工作流](../../.github/workflows/sqlite-metadata-prototype.yml)从同一源码版本构建 SQLite/Core、Core/MySQL 和完整网关镜像。隔离的首次使用测试会记录镜像已缓存时 Compose 启动到就绪的耗时，并分别在服务就绪后、完成合成 REST/MCP 查询和跨租户拒绝后，记录两个 SQLite 网关容器的 Docker 统计；就绪耗时不包括下载、构建、初始化或人工配置。同一台运行器还会启动独立的 Core/MySQL 参考配置，记录各组件的 Docker 统计和公开接口冒烟结果。工作流制品保留镜像身份、体积和原始日志。
+
+这些是顺序执行的单次观察，不是资源上限或应用性能基准；Docker 内存统计不等于进程 RSS 或峰值内存。MySQL 参考配置还包含合成数据源和测试身份服务，不能将其总量直接与两个 SQLite 网关容器相比。评估新增部署成本时，应把网关和 MySQL 元数据库与已有业务数据源、身份服务分开看。SQLite 使用 debug 模式和本机 JWT，参考配置使用 release 模式和 OIDC；这些结果不能证明安全能力等价、独立用户采用、生产容量或 SQLite 已满足发布条件。
+
+### 首次合成测试观察（2026-12-12）
+
+[隔离工作流](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/48918235833)测试了合并候选 `5a454fe99beff1c19899585b9a6b516773fd28d2`；[制品](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/48918235833/artifacts/16593052403)记录了镜像身份、首次使用/恢复结果和各组件快照。SQLite 在镜像已缓存时，Compose 启动到就绪耗时 11.712 秒；合成首次查询后，API 和 MCP 容器分别为 29.28、27.97 MiB。单独的 Core/MySQL 参考快照中，网关容器分别为 28.28、27.43 MiB，MySQL 元数据库为 442.50 MiB；包含数据源和测试身份服务的整套合成环境为 976.26 MiB。Docker 报告的 SQLite/Core 与 Core/MySQL 镜像分别为 54,309,431 和 56,202,462 字节；这不是仓库下载流量。
+
+SQLite 首次使用、租户拒绝、快照恢复和重启，以及 Core/MySQL 公开接口冒烟均通过。两个配置的身份认证、运行模式和数据源拓扑不同，这些内存值是不同阶段的单次 Docker 快照。结果说明单机场景值得继续验证，不代表安全能力等价或普遍的生产资源节省。
+
 ## 备份与恢复 Compose 元数据卷
 
 在 `deploy/sqlite` 目录中创建仅自己可访问的宿主机目录，将运行中数据库的一致性快照保存到新文件。镜像必须已存在于本机，命令不会拉取镜像。快照包含敏感元数据，请妥善保护；原 `.env` 和凭证密钥环需要另行备份，快照不包含解密数据源凭证所需的密钥。

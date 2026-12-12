@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -73,6 +74,48 @@ func sqliteComposeMCP(t *testing.T, endpoint, token, certPath string) *sdk.Clien
 	return client
 }
 
+// sqliteComposeResources reports only the isolated gateway containers. The
+// source database belongs to the CI fixture and is not a gateway dependency.
+func sqliteComposeResources(t *testing.T, phase, project, envFile, composeFile string, env []string) {
+	t.Helper()
+	if os.Getenv("DF_SQLITE_RESOURCE_EVIDENCE") != "github-ci" {
+		return
+	}
+	ps := exec.Command("docker", "compose", "--project-name", project, "--env-file", envFile,
+		"--file", composeFile, "ps", "--quiet", "api", "mcp")
+	ps.Env = env
+	output, err := ps.Output()
+	if err != nil {
+		t.Fatalf("list isolated SQLite gateway containers: %v", err)
+	}
+	ids := strings.Fields(string(output))
+	if len(ids) != 2 || ids[0] == ids[1] {
+		t.Fatalf("expected two SQLite gateway containers, got %d", len(ids))
+	}
+	args := append([]string{"stats", "--no-stream", "--format", "{{json .}}"}, ids...)
+	stats := exec.Command("docker", args...)
+	stats.Env = env
+	output, err = stats.Output()
+	if err != nil {
+		t.Fatalf("sample isolated SQLite gateway containers: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected two SQLite resource records, got %d", len(lines))
+	}
+	for _, line := range lines {
+		var sample struct {
+			Name   string `json:"Name"`
+			CPU    string `json:"CPUPerc"`
+			Memory string `json:"MemUsage"`
+		}
+		if err := json.Unmarshal([]byte(line), &sample); err != nil || sample.Name == "" || sample.CPU == "" || sample.Memory == "" {
+			t.Fatal("invalid Docker resource record")
+		}
+		t.Logf("SQLITE_RESOURCE_SAMPLE phase=%s %s", phase, line)
+	}
+}
+
 func TestSQLiteComposeFirstUse(t *testing.T) {
 	if os.Getenv("DF_SQLITE_RUNTIME_ACCEPTANCE") != "github-ci" || os.Getenv("GITHUB_ACTIONS") != "true" {
 		t.Skip("isolated GitHub CI fixture required")
@@ -119,7 +162,10 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 		cmd.Env = env
 		_ = cmd.Run()
 	})
+	readyStart := time.Now()
 	run(metadataPath, "up", "--detach", "--wait", "--wait-timeout", "120")
+	t.Logf("SQLITE_COMPOSE_READY_MS=%d", time.Since(readyStart).Milliseconds())
+	sqliteComposeResources(t, "ready", project, envFile, composeFile, env)
 	manager := security.NewJWTManager(composeTokenSecret(t, envFile), time.Hour)
 	alice, err := manager.GenerateToken("alice", "team-a", "alice", []string{"user"})
 	if err != nil {
@@ -186,6 +232,7 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 		t.Fatal("foreign tenant MCP query accepted")
 	}
 	foreignMCP.Close()
+	sqliteComposeResources(t, "after-first-query", project, envFile, composeFile, env)
 	snapshotDir := t.TempDir()
 	if err := os.Chmod(snapshotDir, 0o700); err != nil {
 		t.Fatal(err)
