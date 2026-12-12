@@ -1,6 +1,6 @@
 # 自托管 MCP Profile 备份与恢复
 
-> **已发布的源码压缩包：**Preview.1 和 Preview.2 随附的恢复工具未验证运行中的 API/MCP 凭证密钥环是否与备份的 `.env` 一致（[#522](https://github.com/RhinoLink-Tech/data-fabric/issues/522)）。Preview.3 包含该检查，但随附工具早于其自身压缩包的身份记录；v2.1.0 正式版随附工具也早于该正式包的身份记录。请使用放在解压目录之外的新版工具。此前的合成恢复演练覆盖了 [Preview.2 压缩包](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45110271796)和 [Preview.3 压缩包及镜像](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45561270179)；v2.1.0 的源码包身份校验不等于完整备份恢复演练。依赖备份前，请独立核对保留密钥并演练恢复。
+> **已发布的源码压缩包：**Preview.1 和 Preview.2 随附的恢复工具未验证运行中的 API/MCP 凭证密钥环是否与备份的 `.env` 一致（[#522](https://github.com/RhinoLink-Tech/data-fabric/issues/522)）。Preview.3 包含该检查，但随附工具早于其自身压缩包的身份记录；v2.1.0 正式版随附工具也早于该正式包的身份记录。请使用放在解压目录之外的新版工具。合成恢复演练覆盖了 [Preview.2 压缩包](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45110271796)、[Preview.3 压缩包及镜像](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/45561270179)，以及使用 PR 候选 `84fa8813` 的 [v2.1.0 压缩包及镜像](https://github.com/RhinoLink-Tech/data-fabric/actions/runs/48915178640/job/150440267927)。这些结果不代表你的环境已完成验收；依赖备份前，请独立核对保留密钥并演练恢复。
 
 本文覆盖当前单机 profile：MySQL 元数据库、固定身份的 Data Fabric 镜像、credential-vault keyring 和 OIDC 配置。操作时使用备份清单记录的不可变候选版本。流程不备份业务源数据库、查询结果、活动游标、日志或 TLS 私钥。
 
