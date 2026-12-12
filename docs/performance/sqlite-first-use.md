@@ -36,6 +36,12 @@ docker compose --project-name data-fabric-sqlite down
 
 Do not add `--volumes` unless intentionally discarding the metadata. See the [prototype backup and restore procedure](sqlite-metadata-prototype.md#experimental-backup-and-restore); store snapshots and key backups separately from the live volume. The remote CI acceptance exercises a synthetic PostgreSQL source, TLS MCP, cross-tenant denial, snapshot restore and restart; it does not establish all database, client, platform or disaster-recovery behavior.
 
+## CI-only resource evidence
+
+The [SQLite candidate workflow](../../.github/workflows/sqlite-metadata-prototype.yml) builds the SQLite/Core, Core/MySQL and full gateway images from the same source revision. Its isolated first-use test records the cached-image Compose readiness duration and Docker statistics for the two SQLite gateway containers after readiness and again after synthetic REST/MCP queries and a denied cross-tenant request. Readiness excludes image download/build, initialization and human setup. On the same runner, a separate disposable Core/MySQL reference profile records its component-level Docker statistics and public smoke outcomes. The workflow artifact retains the image identities, size records and raw logs.
+
+These are sequential, single-run observations, not measured resource ceilings or an application benchmark. Docker memory statistics are not process RSS or peak memory. The reference stack also contains synthetic source databases and a test identity service; do not compare its total directly with only the two SQLite gateway containers. To assess added deployment cost, examine the gateway containers and MySQL metadata service separately from existing business sources and identity services. SQLite uses debug mode and local JWT, while the reference uses release mode and OIDC; the profiles do not establish equivalent security, independent adoption, production capacity or SQLite readiness for release.
+
 ## Back up and restore the Compose volume
 
 From `deploy/sqlite`, create a private host directory and save a consistent online snapshot to a new file. The image must already exist locally; this command does not pull it. Protect the snapshot and separately back up the original `.env` and credential keyring: the snapshot does not contain the keys needed to decrypt source credentials.
