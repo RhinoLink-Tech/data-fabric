@@ -34,6 +34,6 @@ CGO_ENABLED=1 go build -tags datafabric_sqlite,datafabric_core -o data-fabric ./
 
 `Dockerfile.sqlite` 构建独立的 SQLite/Core 实验候选镜像，启用 CGO 并静态链接 SQLite；它尚未发布。该构建保留 MySQL、MariaDB、PostgreSQL 和 Trino 连接器，不包含完整连接器目录。镜像使用 UID/GID 10001、专用的 `/var/lib/data-fabric` 元数据目录和 debug 模式，仍需配置正常的认证及凭证加密密钥。Docker 命名卷必须持久化且允许 UID 10001 访问；不要把数据库放在共享或网络文件系统。
 
-远端 CI 会在单台 Linux 主机上运行独立的 REST、MCP 容器和合成 PostgreSQL 服务，共享 SQLite 目录，并验证镜像内的备份恢复命令。测试绑定目录使用运行器的非特权 UID，另有检查验证镜像默认 UID 与命名卷写入。CI 记录 Docker 镜像大小和压缩的 `docker save` 大小；这不等于仓库传输量、未压缩层大小、内存或整套部署资源。自行构建需要下载基础镜像及依赖。
+远端 CI 会在单台 Linux 主机上运行独立的 REST、MCP 容器和合成 PostgreSQL 服务，共享 SQLite 目录，并验证镜像内的备份恢复命令。测试绑定目录使用运行器的非特权 UID，另有检查验证镜像默认 UID 与命名卷写入。CI 记录 Docker 镜像及压缩 `docker save` 大小；[首次使用资源证据](sqlite-first-use-zh.md#仅用于-ci-的资源证据)还记录 SQLite 网关的有限快照和单独的 Core/MySQL 参考配置。这些结果不等于仓库传输量、未压缩层大小、峰值内存或生产容量。CI 不发布镜像；自行构建需要下载基础镜像及依赖。
 
 现有发布 Dockerfile 禁用 CGO，不能使用本原型。缺少实验编译标签或 CGO 时会明确拒绝 SQLite，不会静默更换存储。后续验收、运维设计及测量见 #444。
