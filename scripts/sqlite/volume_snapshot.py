@@ -19,6 +19,12 @@ class SnapshotError(Exception):
     pass
 
 
+# Compose container states that cannot touch the metadata volume until an
+# operator acts. Running, paused and restarting can all read or write it:
+# a paused container resumes and a restarting one comes back on its own.
+STOPPED_STATES = frozenset({"exited", "created", "dead", "stopped"})
+
+
 def compose(project, args, *, stdin=None, stdout=subprocess.PIPE):
     command = ["docker", "compose", "--project-name", project, "--env-file", str(ENV_FILE), "--file",
                str(ROOT / "deploy/sqlite/compose.yml"), *args]
@@ -50,8 +56,59 @@ def validate_local_parent(path):
         raise SnapshotError("backup directory must be owned by the current user and mode 0700 or stricter")
 
 
+def service_states(project):
+    """Map every Compose service of the project to its current container state."""
+    raw = compose(project, ["ps", "--all", "--format", "json"]).decode().strip()
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw) if raw.lstrip().startswith("[") else [
+            json.loads(line) for line in raw.splitlines() if line.strip()]
+    except ValueError as exc:
+        raise SnapshotError("cannot inspect Compose service states") from exc
+    states = {}
+    for item in parsed:
+        if not isinstance(item, dict):
+            raise SnapshotError("cannot inspect Compose service states")
+        # A service may have several containers; retain each distinct container
+        # so an exited instance cannot hide a paused or restarting instance.
+        name = item.get("Name") or item.get("ID") or item.get("Service")
+        state = str(item.get("State") or "").strip().lower()
+        if not name or not state:
+            raise SnapshotError("cannot inspect Compose service states")
+        if str(name) in states:
+            raise SnapshotError("cannot inspect duplicate Compose container states")
+        states[str(name)] = state
+    return states
+
+
+def describe(states):
+    return ", ".join(f"{name} ({state})" for name, state in sorted(states.items()))
+
+
+def require_stopped(project):
+    """Refuse restore while any container of the project can still reach the volume."""
+    blocking = {name: state for name, state in service_states(project).items()
+                if state not in STOPPED_STATES}
+    if blocking:
+        raise SnapshotError(
+            f"Compose services are not stopped: {describe(blocking)}; "
+            "stop and remove them before restoring")
+
+
+def require_no_live_uninspectable(project):
+    """Fail closed on backup when a live-but-not-running container blocks drift checks."""
+    live = {name: state for name, state in service_states(project).items()
+            if state != "running" and state not in STOPPED_STATES}
+    if live:
+        raise SnapshotError(
+            f"cannot verify the metadata path and volume while services are paused or restarting: "
+            f"{describe(live)}; stop or remove them before backup")
+
+
 def current_database(project):
     """Resolve the configured path and reject drift from running Compose services."""
+    require_no_live_uninspectable(project)
     try:
         config = json.loads(compose(project, ["config", "--format", "json"]))
         configured = config["services"]["api"]["environment"]["DATABASE_SQLITE_PATH"]
@@ -133,9 +190,7 @@ def main():
         print("Snapshot saved. Back up the original credential keys separately.")
     else:
         output_name = filename(args.output_name)
-        running = compose(args.project_name, ["ps", "--status", "running", "--services"])
-        if running.strip():
-            raise SnapshotError("stop all Compose services before restoring")
+        require_stopped(args.project_name)
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(args.input, flags)
         created = False
