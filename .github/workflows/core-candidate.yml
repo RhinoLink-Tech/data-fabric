@@ -32,8 +32,8 @@ jobs:
         run: |
           set -o pipefail
           echo "source: $(git rev-parse HEAD)" > "$RUNNER_TEMP/core-image-sizes.txt"
-          /usr/bin/time -o "$RUNNER_TEMP/core-full-build-time.txt" -f 'full build seconds: %e' docker build -t data-fabric:core-size-full .
-          /usr/bin/time -o "$RUNNER_TEMP/core-candidate-build-time.txt" -f 'candidate build seconds: %e' docker build --build-arg DATA_FABRIC_BUILD_TAGS=datafabric_core -t data-fabric:core-size-candidate .
+          /usr/bin/time -o "$RUNNER_TEMP/core-full-build-time.txt" -f 'full build seconds: %e' docker build --build-arg DATA_FABRIC_SOURCE_REVISION="$GITHUB_SHA" -t data-fabric:core-size-full .
+          /usr/bin/time -o "$RUNNER_TEMP/core-candidate-build-time.txt" -f 'candidate build seconds: %e' docker build --build-arg DATA_FABRIC_SOURCE_REVISION="$GITHUB_SHA" --build-arg DATA_FABRIC_BUILD_TAGS=datafabric_core -t data-fabric:core-size-candidate .
           cat "$RUNNER_TEMP/core-full-build-time.txt" "$RUNNER_TEMP/core-candidate-build-time.txt" | tee -a "$RUNNER_TEMP/core-image-sizes.txt"
           docker image inspect data-fabric:core-size-full data-fabric:core-size-candidate --format '{{.RepoTags}} {{.Id}} {{.Size}} bytes' | tee -a "$RUNNER_TEMP/core-image-sizes.txt"
           for image in full candidate; do
@@ -44,11 +44,31 @@ jobs:
         run: |
           set -o pipefail
           go run ./deploy/mcp/reference/cmd/trino-acceptance -image data-fabric:core-size-candidate -federated-only | tee "$RUNNER_TEMP/core-federation.jsonl"
+      - name: Compare the same full-stack REST and MCP tasks
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The preceding federation run warms the source-image cache. Each
+          # comparison still starts a separate disposable reference project.
+          for variant in full candidate; do
+            prefix="$RUNNER_TEMP/core-comparison-$variant"
+            if ! go run ./deploy/mcp/reference/cmd/acceptance \
+              -image "data-fabric:core-size-$variant" -smoke \
+              -benchmark-samples 20 -benchmark-output "$prefix-tasks.jsonl" \
+              > "$prefix-acceptance.jsonl" 2> "$prefix-run.log"; then
+              cat "$prefix-run.log"
+              exit 1
+            fi
+            cat "$prefix-run.log"
+          done
       - name: Save candidate evidence
-        if: success()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: experimental-core-federation
+          if-no-files-found: warn
           path: |
             ${{ runner.temp }}/core-federation.jsonl
             ${{ runner.temp }}/core-image-sizes.txt
+            ${{ runner.temp }}/core-comparison-*.jsonl
+            ${{ runner.temp }}/core-comparison-*-run.log
