@@ -38,8 +38,11 @@ jobs:
           cache: true
       - name: Install age
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends age
+          # The hosted image can include unrelated third-party apt sources.
+          # Limit this install to Ubuntu's signed repositories.
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update -qq
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends age
       - name: Exercise documented profile with isolated synthetic OIDC
         shell: bash
         run: |
@@ -66,8 +69,11 @@ jobs:
           cache: true
       - name: Install age
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends age
+          # The hosted image can include unrelated third-party apt sources.
+          # Limit this install to Ubuntu's signed repositories.
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update -qq
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends age
       - name: Download the published source archive
         env:
           GH_TOKEN: ${{ github.token }}
