@@ -4,8 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Prepare WorkBuddy Expert v1.0.4 to use the published online connector by default, with an explicit self-hosted build option. At merge time the new package had not been submitted to WorkBuddy or independently accepted by a user (#917).
+
 ### Fixed
 - Remove one trailing statement terminator before Oracle batch pagination, refuse multiple statements, and keep a trailing `--` comment from swallowing the appended page clause (#739).
+- Recognize the published v2.1.0 source archive and matching image in the current external backup/recovery helper, and provide matching English and Chinese installation guidance. The already published archive and its bundled helper remain unchanged (#919, #920).
 
 ## [v2.1.0] - 2026-12-07
 

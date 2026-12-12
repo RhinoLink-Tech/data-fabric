@@ -20,8 +20,8 @@ The Go workflow checks pull requests and pushes to master. The `publish-containe
 6. Review the source, binary, and container artifact inventory and attach applicable license materials. Follow the [release artifact provenance checklist](operations/release-artifact-provenance.md) and the [container image provenance and registry-boundary inventory](security/container-image-provenance.md). Do not infer a third-party image license or redistribution right from its registry name.
 7. From the exact reviewed SHA, prepare the selected artifacts and record SHA-256 checksums. The source archive must contain LICENSE and THIRD_PARTY_NOTICES.md. Generate its checksum with `scripts/release/source_archive_checksum.sh /path/to/data-fabric-vX.Y.Z-source.tar.gz`: the adjacent `.sha256` records the archive basename, so it checks the downloaded file instead of a build-host path.
 8. Create and push an annotated tag, for example git tag -a vX.Y.Z -m "Release vX.Y.Z" and git push origin vX.Y.Z.
-9. Create a GitHub Release with highlights, fixes, known limitations, the upgrade guide, changelog link, source commit, and checksums.
-10. Verify the release page and tag point to the intended master commit and the downloadable source archive contains the required license materials. Before publication, upload the archive and checksum to the draft release and verify the downloaded pair from a fresh directory using the procedure below; repeat the download check after publication.
+9. Create a **draft** GitHub Release with highlights, fixes, known limitations, the upgrade guide, changelog link, source commit, and checksums. Do not publish it until exact-image acceptance and the archive-recovery gate or its explicit unsupported boundary are recorded.
+10. Verify the release page and tag point to the intended master commit and the downloadable source archive contains the required license materials. Upload the archive and checksum to the draft and verify the downloaded pair from a fresh directory using the procedure below; publish only after the release gates pass, then repeat the download check.
 
 ### Verify the downloadable source archive
 
@@ -45,6 +45,17 @@ gh release download "$VERSION" --repo RhinoLink-Tech/data-fabric \
 
 The checksum validates the **source archive**, not the container image. Compare the digest with the reviewed release record. A missing or changed archive must fail; stop if any check fails.
 
+### Gate archive-based recovery for each new release
+
+Archive users need an independently verified source archive, matching image and updated recovery helper. Adding an archive's final digest into a helper **inside that same archive** changes the archive bytes, so a published archive cannot acquire its own new allowlist entry retroactively. Do not edit the extracted release files or relabel an earlier archive as the new version.
+
+1. Freeze the exact candidate, tag and release profile. Build the source archive from that tag, calculate and verify its SHA-256, and record the exact source revision, archive root and immutable image `tag@sha256`. A pushed tag can trigger a publicly visible image even while the GitHub Release is a draft.
+2. Before promising archive-based recovery, add that exact identity to the current external [`RELEASE_SOURCE_ARCHIVES`](../scripts/mcp/recovery.py), the [published recovery acceptance catalog](../deploy/mcp/reference/recovery_acceptance.go) and the workflow's supported release choices. Review and merge this helper update separately; it does not change the tagged archive.
+3. With the **actual** draft or published archive, run checksum and extracted-file identity checks, rejection tests for altered or mismatched inputs, and the isolated [published archive/image recovery workflow](../.github/workflows/recovery-acceptance.yml). Confirm the workflow can read draft assets with its authorized token; if not, resolve the access path and record the limitation rather than claiming a pass. Keep the exact candidate SHA, image and run links with the release evidence.
+4. Link the matching installation guide and the updated helper **outside the extracted archive** from the release notes. Disclose that the helper bundled in the archive does not contain its own final archive identity. Rehearsal against synthetic data is not a guarantee for an adopter's backup, keys or production recovery time.
+
+If archive-based recovery is not available at publication, say so explicitly in the release and installation guidance and provide the supported exact-revision Git-checkout path. Never bypass the checksum, file, revision or image checks to make an unknown archive appear supported.
+
 ## Container images
 
 The tag-gated `publish-container.yml` workflow builds one `linux/amd64` GHCR image from an annotated semver tag on master. Before building, it requires a successful Go CI push run for the exact SHA with successful affected-contract selection, unit/build, PostgreSQL/MySQL reference contracts, and public REST/MCP acceptance. It rejects an existing version or source tag, publishes version and source-SHA tags, and attaches BuildKit SBOM and max-mode provenance. The workflow summary records the source SHA and immutable `tag@sha256` reference. Pull requests do not publish images.
@@ -60,6 +71,8 @@ For a future container release, verify public visibility, source SHA, digest, SB
 ## Current and historical release documents
 
 - [v2.1.0 formal release and immutable artifacts](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.1.0) · [English installation](releases/v2.1.0-install.md) · [中文安装指南](releases/v2.1.0-install-zh.md)
+
+- [Next patch preparation (not a release)](releases/next-patch-preparation.md) · [中文准备说明](releases/next-patch-preparation-zh.md)
 
 - [Historical next-Preview preparation, 2026-11-20](releases/next-preview-preparation.md) · [中文准备记录](releases/next-preview-preparation-zh.md)
 
