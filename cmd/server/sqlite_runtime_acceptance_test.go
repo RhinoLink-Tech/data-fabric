@@ -44,7 +44,7 @@ type sqliteRuntimeProcess struct {
 	container string
 }
 
-func startSQLiteRuntime(t *testing.T, dbPath, address, jwtSecret, keyJSON, parserPath string, mcpMode bool) *sqliteRuntimeProcess {
+func startSQLiteRuntime(t *testing.T, dbPath, address, jwtSecret, keyJSON, parserPath string, mcpMode bool, overrides ...string) *sqliteRuntimeProcess {
 	t.Helper()
 	script, err := filepath.Abs("../../scripts/sql_translate.py")
 	if err != nil {
@@ -72,6 +72,25 @@ func startSQLiteRuntime(t *testing.T, dbPath, address, jwtSecret, keyJSON, parse
 			t.Fatal(err)
 		}
 		cmd.Env = append(cmd.Env, "SERVER_PORT="+port)
+	}
+	// Overrides are test-only configuration for distinct authentication modes.
+	// Replace existing keys rather than relying on duplicate environment values.
+	for _, override := range overrides {
+		name, _, ok := strings.Cut(override, "=")
+		if !ok || name == "" {
+			t.Fatal("invalid runtime test environment override")
+		}
+		replaced := false
+		for i, existing := range cmd.Env {
+			if strings.HasPrefix(existing, name+"=") {
+				cmd.Env[i] = override
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			cmd.Env = append(cmd.Env, override)
+		}
 	}
 	containerName := ""
 	if image := os.Getenv("DF_SQLITE_RUNTIME_IMAGE"); image != "" {
