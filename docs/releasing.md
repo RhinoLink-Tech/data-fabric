@@ -55,11 +55,13 @@ The Dockerfile includes the pinned SQLGlot runtime, project license, third-party
 
 The maintainer approved v2.1.0-preview.1 and its linux/amd64, single-host MySQL profile on 2026-11-09. The Preview was published on 2026-11-11 as [GitHub Release v2.1.0-preview.1](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.1.0-preview.1). Its annotated tag points to source SHA `570c2975fedbc886a37003a8b64b68caa699678c`; the public image digest is `sha256:7d47073fe806879968ed3c66f9d3b2b7b7a2020f419738c2cbb1b89d58f1ebbf`. The published-image acceptance workflow passed the documented install with Go removed from PATH, exact image revision/platform checks, REST/MCP acceptance, and two-replica acceptance. Release tracking #442 closed on 2026-12-02; #446 tracks the separate independent-operator rehearsal and #458 tracks external-team adoption.
 
-For a future container release, verify public visibility, source SHA, digest, SBOM, provenance, and the supported profile after the tag workflow publishes the image. Then dispatch the [published-image acceptance workflow](../.github/workflows/release-image-acceptance.yml) from that release tag with its exact tag@sha256 reference. Create the GitHub Release after that acceptance passes. The current Preview profile is linux/amd64 only.
+For a future container release, verify public visibility, source SHA, digest, SBOM, provenance, and the supported profile after the tag workflow publishes the image. Then dispatch the [published-image acceptance workflow](../.github/workflows/release-image-acceptance.yml) from that release tag with its exact tag@sha256 reference. Create the GitHub Release after that acceptance passes. The published v2.1.0 profile is linux/amd64 only.
 
-## Current candidate documents
+## Current and historical release documents
 
-- [Next Preview preparation (unreleased)](releases/next-preview-preparation.md) · [中文准备记录](releases/next-preview-preparation-zh.md)
+- [v2.1.0 formal release and immutable artifacts](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.1.0) · [English installation](releases/v2.1.0-install.md) · [中文安装指南](releases/v2.1.0-install-zh.md)
+
+- [Historical next-Preview preparation, 2026-11-20](releases/next-preview-preparation.md) · [中文准备记录](releases/next-preview-preparation-zh.md)
 
 - [v2.1.0-preview.3 published Preview record](releases/v2.1.0-preview.3.md) · [中文发布记录](releases/v2.1.0-preview.3-zh.md) · [English installation](releases/v2.1.0-preview.3-install.md) · [中文安装指南](releases/v2.1.0-preview.3-install-zh.md) · [historical candidate and risk record](releases/v2.1.0-preview.3-candidate.md)
 

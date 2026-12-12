@@ -35,7 +35,7 @@ func TestReleaseSourceArchiveArgs(t *testing.T) {
 }
 
 func TestPublishedReleaseRejectsArchiveBeforeExtraction(t *testing.T) {
-	for _, tag := range []string{"v2.1.0-preview.2", "v2.1.0-preview.3"} {
+	for _, tag := range []string{"v2.1.0", "v2.1.0-preview.2", "v2.1.0-preview.3"} {
 		t.Run(tag, func(t *testing.T) {
 			release, err := PublishedReleaseByTag(tag)
 			if err != nil {

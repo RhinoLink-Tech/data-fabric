@@ -44,6 +44,11 @@ RELEASE_SOURCE_ARCHIVES = {
         "revision": "2b2a218b209edb7d67ef02b4762d195f0622cd3c",
         "image": "ghcr.io/rhinolink-tech/data-fabric:v2.1.0-preview.3@sha256:0c5ada5c16f9a411ecc80f8fd1635733ab7e88cb5f2bdc2d74f27b54ca6278af",
     },
+    "4a07f7fdddda5586ef3d1f6a99d7e522e742459ed12dde3315da222c2f84be34": {
+        "root": "data-fabric-v2.1.0",
+        "revision": "4021936f37a635491a223e0a823dcb234e0bb0aa",
+        "image": "ghcr.io/rhinolink-tech/data-fabric:v2.1.0@sha256:e272299b8514c668172ec7cef8d00e07d7725e186bca2751683dec41edbe67ae",
+    },
 }
 
 
