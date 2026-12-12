@@ -70,10 +70,14 @@ def service_states(project):
     for item in parsed:
         if not isinstance(item, dict):
             raise SnapshotError("cannot inspect Compose service states")
-        name = item.get("Service") or item.get("Name")
+        # A service may have several containers; retain each distinct container
+        # so an exited instance cannot hide a paused or restarting instance.
+        name = item.get("Name") or item.get("ID") or item.get("Service")
         state = str(item.get("State") or "").strip().lower()
         if not name or not state:
             raise SnapshotError("cannot inspect Compose service states")
+        if str(name) in states:
+            raise SnapshotError("cannot inspect duplicate Compose container states")
         states[str(name)] = state
     return states
 

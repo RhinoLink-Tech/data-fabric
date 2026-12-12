@@ -94,7 +94,28 @@ class StoppedStateGuardTest(unittest.TestCase):
     def test_missing_services_allow_restore(self):
         self.restore([])
 
+    def test_multiple_containers_cannot_hide_live_service(self):
+        for states in (
+            [{"Service": "api", "Name": "api-1", "State": "paused"}, {"Service": "api", "Name": "api-2", "State": "exited"}],
+            [{"Service": "api", "Name": "api-1", "State": "restarting"}, {"Service": "api", "Name": "api-2", "State": "exited"}],
+        ):
+            with self.subTest(states=states), self.assertRaises(snapshot.SnapshotError):
+                self.restore(states)
+
+    def test_backup_rejects_live_container_among_exited_instances(self):
+        fake = FakeCompose([{"Service": "api", "Name": "api-1", "State": "paused"},
+                            {"Service": "api", "Name": "api-2", "State": "exited"}])
+        with patch.object(snapshot, "compose", fake), self.assertRaises(snapshot.SnapshotError):
+            snapshot.current_database("sample")
+
+    def test_duplicate_unidentified_container_fails_closed(self):
+        fake = FakeCompose([{"Service": "api", "State": "paused"},
+                            {"Service": "api", "State": "exited"}])
+        with patch.object(snapshot, "compose", fake), self.assertRaises(snapshot.SnapshotError):
+            snapshot.service_states("sample")
+
     def test_paused_service_fails_backup_closed(self):
-        with patch.object(snapshot, "compose", side_effect=[self.config(), b""]):
+        fake = FakeCompose([{"Service": "api", "State": "paused"}])
+        with patch.object(snapshot, "compose", fake):
             with self.assertRaisesRegex(snapshot.SnapshotError, "paused|restarting|inspect"):
                 snapshot.current_database("sample")
