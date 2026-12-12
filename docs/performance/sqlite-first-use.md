@@ -61,7 +61,7 @@ mkdir -m 700 -p "$HOME/data-fabric-backups"
 python3 ../../scripts/sqlite/volume_snapshot.py backup "$HOME/data-fabric-backups/metadata.sqlite"
 ```
 
-The command refuses an existing output. It selects the current Compose metadata path and checks running API/MCP instances for matching paths and volumes; if configuration changed since they started, reconcile it before backup. When services are stopped, the current Compose configuration selects the file. Stop concurrent configuration and service changes during backup. For a non-default project add `--project-name NAME` before `backup`. An optional `--database NAME.sqlite` asserts the expected configured filename; it cannot select a different file. Only files directly inside the metadata volume are supported. If a snapshot operation fails after creating a volume file, inspect the volume before retrying.
+The command refuses an existing output. It selects the current Compose metadata path and checks running API/MCP instances for matching paths and volumes; if configuration changed since they started, reconcile it before backup. When services are stopped, the current Compose configuration selects the file. Stop concurrent configuration and service changes during backup. For a non-default project add `--project-name NAME` before `backup`. An optional `--database NAME.sqlite` asserts the expected configured filename; it cannot select a different file. Only files directly inside the metadata volume are supported. If a snapshot operation fails after creating a volume file, inspect the volume before retrying. The command fails closed when a service is paused or restarting: such a container is still live, so its paths and volume cannot be checked reliably. Stop or remove it before backup.
 
 To restore, stop both services and every other process that can access the volume. Use the same original `.env` and keyring, and restore to a new filename; the command does not replace the live database. Verify the restored file in an isolated profile before using it. This example restores within the existing volume, so separately retain the host snapshot:
 
@@ -71,4 +71,13 @@ python3 ../../scripts/sqlite/volume_snapshot.py restore "$HOME/data-fabric-backu
 # For a subsequent isolated start, set DATA_FABRIC_SQLITE_PATH=/var/lib/data-fabric/restored.sqlite.
 ```
 
-The script checks the selected Compose project's running services; it cannot detect other projects or processes using the same volume. A restore alone does not verify the keyring, source connectivity, or disaster recovery. Never delete the original metadata or keys until an isolated restore has been checked.
+The script checks every container of the selected Compose project and refuses to restore while any of them can still reach the volume. Only these states are treated as stopped:
+
+| Compose state | Treated as stopped | Why |
+| --- | --- | --- |
+| `running` | no | holds the volume open |
+| `paused` | no | resumes on `docker compose unpause` and then reads or writes the volume |
+| `restarting` | no | comes back on its own |
+| `exited`, `created`, `dead` | yes | no process inside it can touch the volume until an operator starts it |
+
+It cannot detect other projects or processes using the same volume. A restore alone does not verify the keyring, source connectivity, or disaster recovery. Never delete the original metadata or keys until an isolated restore has been checked.
