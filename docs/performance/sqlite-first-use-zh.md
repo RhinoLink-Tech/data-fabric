@@ -65,6 +65,8 @@ python3 ../../scripts/sqlite/volume_snapshot.py backup "$HOME/data-fabric-backup
 
 恢复前停止两个服务和其他所有可能访问该卷的进程。使用原 `.env` 和密钥环，将快照恢复为新文件名；脚本不会替换原数据库。使用前请在隔离环境验证恢复结果。以下示例恢复到原卷，因此宿主机快照仍需单独保留：
 
+Docker 检查命令的超时时间为 30 秒；每次快照辅助操作默认为 600 秒。大快照可在 `backup` 或 `restore` 之前指定 `--timeout-seconds N`（1–86400 秒）。超时只会停止本地 Docker 命令行，不代表容器一定停止；重试前请检查项目和卷，保留原数据及密钥。
+
 ```sh
 docker compose --project-name data-fabric-sqlite down
 python3 ../../scripts/sqlite/volume_snapshot.py restore "$HOME/data-fabric-backups/metadata.sqlite" --output-name restored.sqlite

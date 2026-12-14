@@ -8,6 +8,28 @@ import volume_snapshot as snapshot
 
 
 class SourceSelectionTest(unittest.TestCase):
+    def test_compose_timeout_is_sanitized_and_bounded(self):
+        with patch.object(snapshot.subprocess, "run", side_effect=subprocess.TimeoutExpired("secret-value", 30)) as run:
+            with self.assertRaises(snapshot.SnapshotError) as error:
+                snapshot.compose("sample", ["config", "--format", "json"])
+        self.assertNotIn("secret-value", str(error.exception))
+        self.assertEqual(run.call_args.kwargs["timeout"], snapshot.INSPECTION_TIMEOUT)
+
+    def test_transfer_uses_configurable_timeout(self):
+        result = subprocess.CompletedProcess([], 0, stdout=b"")
+        with patch.object(snapshot.subprocess, "run", return_value=result) as run:
+            snapshot.run("sample", "sqlite-metadata", "backup")
+        self.assertEqual(run.call_args.kwargs["timeout"], snapshot.TRANSFER_TIMEOUT)
+
+    def test_inspect_timeout_fails_closed(self):
+        states = b'[{"Service":"api","State":"running"}]'
+        with patch.object(snapshot, "compose", side_effect=[states, self.config("/var/lib/data-fabric/current.sqlite"), b"container"]), \
+             patch.object(snapshot.subprocess, "run", side_effect=subprocess.TimeoutExpired("secret-value", 30)) as run:
+            with self.assertRaises(snapshot.SnapshotError) as error:
+                snapshot.current_database("sample")
+        self.assertNotIn("secret-value", str(error.exception))
+        self.assertEqual(run.call_args.kwargs["timeout"], snapshot.INSPECTION_TIMEOUT)
+
     def config(self, path):
         service = {"environment": {"DATABASE_SQLITE_PATH": path}}
         return json.dumps({"services": {"api": service, "mcp": service}}).encode()
