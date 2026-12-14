@@ -51,6 +51,7 @@ type benchmarkRecord struct {
 	IdentityProfile          string   `json:"identity_profile,omitempty"`
 	Profile                  string   `json:"profile,omitempty"`
 	MetadataStore            string   `json:"metadata_store,omitempty"`
+	ServerMode               string   `json:"server_mode,omitempty"`
 	Sources                  []string `json:"sources,omitempty"`
 	FixtureRows              int      `json:"fixture_rows,omitempty"`
 	SampleTarget             int      `json:"sample_target,omitempty"`
@@ -84,6 +85,10 @@ func Benchmark(ctx context.Context, env *reference.Environment, out io.Writer, s
 		return fmt.Errorf("benchmark requires a reference environment and output writer")
 	}
 	encoder := json.NewEncoder(out)
+	metadataStore := "MySQL"
+	if env.RunInfo.MetadataBackend == "sqlite" {
+		metadataStore = "SQLite"
+	}
 	memoryBytes := hostMemoryBytes()
 	metadata := benchmarkRecord{
 		Type: "run", FormatVersion: 1, StartedAtUTC: time.Now().UTC().Format(time.RFC3339Nano),
@@ -99,8 +104,9 @@ func Benchmark(ctx context.Context, env *reference.Environment, out io.Writer, s
 		TrinoIntegration: env.RunInfo.TrinoIntegration, RestMCPTopology: "separate API and MCP containers",
 		ContainerLimits: "none", QueryTimeout: 5,
 		IdentityProfile: "synthetic REST bearer and OIDC bearer for MCP",
-		Profile:         "single-node synthetic reference", MetadataStore: "MySQL",
-		Sources: []string{"MySQL", "PostgreSQL"}, FixtureRows: 3,
+		Profile:         "single-node synthetic reference", MetadataStore: metadataStore,
+		ServerMode: env.RunInfo.ServerMode,
+		Sources:    []string{"MySQL", "PostgreSQL"}, FixtureRows: 3,
 		SampleTarget: samples, WarmupCount: benchmarkWarmups, Parallel: false,
 		Notes: "Serial warmed measurements. MCP initialize is excluded after warmup. Gateway request count includes the first-page and continuation calls; internal source SQL/COUNT statement counts are captured separately by -load-duration. Full-result pagination can re-execute source SQL. The full acceptance JSONL is captured separately by the command.",
 	}

@@ -32,6 +32,7 @@ type composeStack struct {
 	multiReplica              bool
 	trinoIntegration          bool
 	noPull                    bool
+	comparisonMetadata        string
 	directContainerNetworking bool
 	gatewayMemoryLimitBytes   int64
 }
@@ -47,6 +48,12 @@ func (s *composeStack) composeArgs(args ...string) []string {
 	}
 	if s.trinoIntegration {
 		files = append(files, "-f", filepath.Join(s.root, "deploy", "mcp", "docker-compose.reference-trino.yml"))
+	}
+	if s.comparisonMetadata != "" {
+		files = append(files, "-f", filepath.Join(s.root, "deploy", "mcp", "docker-compose.reference-comparison.yml"))
+		if s.comparisonMetadata == "sqlite" {
+			files = append(files, "-f", filepath.Join(s.root, "deploy", "mcp", "docker-compose.reference-comparison-sqlite.yml"))
+		}
 	}
 	return append(files, args...)
 }
@@ -209,6 +216,9 @@ func (s *composeStack) resourceSnapshot(ctx context.Context) (ResourceSnapshot, 
 	}
 	ids := strings.Fields(raw)
 	expected := 6
+	if s.comparisonMetadata == "sqlite" {
+		expected = 5
+	}
 	if s.multiReplica {
 		expected = 9
 	}

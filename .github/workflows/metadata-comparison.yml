@@ -1,0 +1,83 @@
+name: Experimental equivalent metadata comparison
+
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile.sqlite'
+      - 'deploy/mcp/docker-compose.yml'
+      - 'deploy/mcp/docker-compose.reference.yml'
+      - 'deploy/mcp/docker-compose.reference-comparison*.yml'
+      - 'deploy/mcp/reference/**'
+      - '.github/workflows/metadata-comparison.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metadata-comparison:
+    name: Synthetic same-workload metadata comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify comparison boundaries and resource accounting
+        run: |
+          go test ./deploy/mcp/reference -run '^TestMetadataComparisonOptions$' -count=1
+          go test ./deploy/mcp/reference/cmd/metadata-comparison -run '^TestMeasureSnapshot' -count=1
+          go test ./deploy/mcp/reference/acceptance -run '^TestMetadataComparisonCases$' -count=1
+          python3 -m unittest discover -s deploy/mcp/reference/cmd/metadata-comparison -p 'test_*.py'
+      - name: Prepare images and record separate pull and build times
+        shell: bash
+        run: |
+          set -euo pipefail
+          mysql='mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7'
+          postgres='postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24'
+          mkdir -p "$RUNNER_TEMP/metadata-comparison"
+          prefix="$RUNNER_TEMP/metadata-comparison"
+          for ref in golang:1.26.1 python:3.12-alpine3.22 alpine:3.22 "$mysql" "$postgres"; do
+            printf 'pulling %s\n' "$ref" | tee -a "$prefix/image-times.txt"
+            /usr/bin/time -a -o "$prefix/image-times.txt" -f 'pull wall seconds: %e' docker pull "$ref"
+          done
+          /usr/bin/time -a -o "$prefix/image-times.txt" -f 'gateway build wall seconds: %e' \
+            docker build -f Dockerfile.sqlite --build-arg DATA_FABRIC_SOURCE_REVISION="$GITHUB_SHA" -t data-fabric:metadata-comparison-ci .
+          docker image inspect data-fabric:metadata-comparison-ci golang:1.26.1 python:3.12-alpine3.22 alpine:3.22 "$mysql" "$postgres" \
+            --format '{{.RepoTags}} {{.RepoDigests}} {{.Id}} {{.Size}} bytes' | tee "$prefix/images.txt"
+          printf 'gateway docker-save gzip bytes: ' | tee -a "$prefix/images.txt"
+          docker save data-fabric:metadata-comparison-ci | gzip -c | wc -c | tee -a "$prefix/images.txt"
+          go build -o "$RUNNER_TEMP/metadata-comparison-runner" ./deploy/mcp/reference/cmd/metadata-comparison
+      - name: Run alternating equivalent workloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/metadata-comparison"
+          # All images are cached before these runs. Fresh Compose projects and
+          # volumes are created each time; ABBA balances fixed execution order.
+          index=0
+          for backend in mysql sqlite sqlite mysql; do
+            index=$((index+1))
+            prefix="$output/run-$index-$backend"
+            if ! "$RUNNER_TEMP/metadata-comparison-runner" -metadata "$backend" \
+              -image data-fabric:metadata-comparison-ci -samples 20 -sample-interval 2s \
+              -output-prefix "$prefix" > "$prefix-stdout.log" 2> "$prefix-run.log"; then
+              cat "$prefix-run.log"
+              exit 1
+            fi
+            cat "$prefix-run.log"
+            cat "$prefix-summary.json"
+          done
+      - name: Verify all workload samples and matching image identities
+        shell: bash
+        run: |
+          python3 deploy/mcp/reference/cmd/metadata-comparison/check_results.py "$RUNNER_TEMP/metadata-comparison"
+      - name: Retain raw comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: equivalent-metadata-comparison
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/metadata-comparison/
