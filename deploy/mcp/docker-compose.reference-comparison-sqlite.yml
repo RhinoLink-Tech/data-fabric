@@ -1,0 +1,21 @@
+# Synthetic CI comparison only. A unique Compose volume is shared by the two
+# single-host gateway processes; no MySQL metadata service is started.
+services:
+  data-fabric-api:
+    environment:
+      DATABASE_SQLITE_PATH: /var/lib/data-fabric/metadata.sqlite
+    depends_on: !override
+      sample-source:
+        condition: service_healthy
+      sample-postgres:
+        condition: service_healthy
+    volumes:
+      - reference-sqlite-metadata:/var/lib/data-fabric
+  data-fabric-mcp:
+    environment:
+      DATABASE_SQLITE_PATH: /var/lib/data-fabric/metadata.sqlite
+    volumes:
+      - reference-sqlite-metadata:/var/lib/data-fabric
+
+volumes:
+  reference-sqlite-metadata:

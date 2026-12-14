@@ -24,6 +24,8 @@ func acceptanceProfileForRun(env *reference.Environment) map[string]any {
 	profile["mcp_owner_replicas"] = mcpOwners
 	profile["query_session_ttl_seconds"] = env.RunInfo.SessionTTLSeconds
 	profile["tenant_query_capacity"] = env.RunInfo.TenantConcurrency
+	profile["metadata_backend"] = env.RunInfo.MetadataBackend
+	profile["server_mode"] = env.RunInfo.ServerMode
 	profile["candidate_sha"] = env.RunInfo.SourceRevision
 	profile["working_tree_dirty"] = env.RunInfo.WorkingTreeDirty
 	profile["gateway_image"] = env.RunInfo.GatewayImage

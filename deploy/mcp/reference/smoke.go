@@ -95,7 +95,7 @@ func (env *Environment) EnsureTenantBSource(ctx context.Context, sourceKey strin
 	return nil
 }
 
-func (env *Environment) verifyReuse(ctx context.Context) error {
+func (env *Environment) verifyReuse(ctx context.Context, runStarted time.Time) error {
 	var restSources struct {
 		DataSources []sourceRecord `json:"dataSources"`
 	}
@@ -128,11 +128,16 @@ func (env *Environment) verifyReuse(ctx context.Context) error {
 			Entries [][]json.RawMessage `json:"entries"`
 		}
 		restQuery := map[string]any{"dataSourceId": source.ID, "sql": query, "type": 1, "batch_size": 10}
+		queryStarted := time.Now()
 		if err := env.rest(ctx, "app-b", http.MethodPost, "/api/v1/fetch", restQuery, http.StatusOK, &result); err != nil {
 			return fmt.Errorf("REST query on %s: %w", def.key, err)
 		}
 		if !expectedOrder(result.Entries) {
 			return fmt.Errorf("REST query on %s returned unexpected rows", def.key)
+		}
+		if env.RunInfo.FirstAuthorizedRequestNS == 0 {
+			env.RunInfo.FirstAuthorizedRequestNS = time.Since(queryStarted).Nanoseconds()
+			env.RunInfo.FirstAuthorizedSinceStartNS = time.Since(runStarted).Nanoseconds()
 		}
 		mcpQuery := map[string]any{"datasource_id": source.ID, "sql": query, "batch_size": 10}
 		result.Entries = nil

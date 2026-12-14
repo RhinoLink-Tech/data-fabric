@@ -1,0 +1,11 @@
+# Synthetic CI comparison only. Both backends use the same experimental image,
+# debug mode, source fixtures and OIDC configuration. Not a deployment profile.
+services:
+  data-fabric-api:
+    environment:
+      SERVER_MODE: debug
+      DATABASE_DRIVER: ${DF_REFERENCE_COMPARISON_DRIVER:?run the metadata comparison}
+  data-fabric-mcp:
+    environment:
+      SERVER_MODE: debug
+      DATABASE_DRIVER: ${DF_REFERENCE_COMPARISON_DRIVER:?run the metadata comparison}

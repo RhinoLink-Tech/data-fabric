@@ -52,6 +52,10 @@ type Options struct {
 	// published host ports when a Docker daemon's loopback is unreachable.
 	DirectContainerNetworking bool
 	GatewayMemoryLimitBytes   int64
+	// ComparisonMetadata enables a disposable, same-image debug-mode
+	// metadata experiment. Empty retains the supported reference profile.
+	// Only "mysql" or "sqlite" are valid; this is not a release profile.
+	ComparisonMetadata string
 }
 
 type Source struct {
@@ -65,24 +69,30 @@ type Source struct {
 
 // RunInfo identifies the disposable stack and candidate measured by an acceptance run.
 type RunInfo struct {
-	SourceRevision           string
-	WorkingTreeDirty         bool
-	DockerServerVersion      string
-	ComposeVersion           string
-	GatewayImage             string
-	GatewayImageID           string
-	GatewayImageSizeBytes    uint64
-	GatewayMemoryLimitBytes  int64
-	QueryResultBudgetBytes   int64
-	MySQLImage               string
-	MySQLImageSizeBytes      uint64
-	PostgreSQLImage          string
-	PostgreSQLImageSizeBytes uint64
-	SessionTTLSeconds        int
-	TenantConcurrency        int
-	MultiReplica             bool
-	TrinoIntegration         bool
-	TrinoImage               string
+	MetadataBackend             string
+	ServerMode                  string
+	APIAndSourcesReadyNS        int64
+	MCPReadySinceStartNS        int64
+	FirstAuthorizedRequestNS    int64
+	FirstAuthorizedSinceStartNS int64
+	SourceRevision              string
+	WorkingTreeDirty            bool
+	DockerServerVersion         string
+	ComposeVersion              string
+	GatewayImage                string
+	GatewayImageID              string
+	GatewayImageSizeBytes       uint64
+	GatewayMemoryLimitBytes     int64
+	QueryResultBudgetBytes      int64
+	MySQLImage                  string
+	MySQLImageSizeBytes         uint64
+	PostgreSQLImage             string
+	PostgreSQLImageSizeBytes    uint64
+	SessionTTLSeconds           int
+	TenantConcurrency           int
+	MultiReplica                bool
+	TrinoIntegration            bool
+	TrinoImage                  string
 }
 
 // Environment is valid during the Run callback. It uses generated credentials
@@ -151,6 +161,9 @@ var sourceDefinitions = []sourceDefinition{
 // Run starts the reference profile, verifies tenant-shared read access across
 // both transports, and invokes check before shutting the profile down.
 func Run(ctx context.Context, options Options, check func(context.Context, *Environment) error) (err error) {
+	if err := validateComparisonOptions(options); err != nil {
+		return err
+	}
 	start := time.Now()
 	out := options.Output
 	if out == nil {
@@ -187,12 +200,17 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 			err = errors.Join(err, os.RemoveAll(directory))
 		}
 	}()
+	metadataBackend, serverMode := "mysql", "release"
+	if options.ComparisonMetadata != "" {
+		metadataBackend, serverMode = options.ComparisonMetadata, "debug"
+	}
 	env := &Environment{
 		CACertificatePath: filepath.Join(directory, "ca", "ca.crt"),
 		Sources:           make(map[string]Source), TenantBSources: make(map[string]Source),
 		Identities: make(map[string]Identity), OwnerURLs: make(map[string]string),
 		stack: s, restKey: s.env["JWT_SECRET"],
 		RunInfo: RunInfo{
+			MetadataBackend: metadataBackend, ServerMode: serverMode,
 			MySQLImage: s.env["DF_REFERENCE_MYSQL_IMAGE"], PostgreSQLImage: s.env["DF_REFERENCE_POSTGRES_IMAGE"],
 			SessionTTLSeconds:       optionDefault(options.SessionTTLSeconds, 1800),
 			TenantConcurrency:       optionDefault(options.MaxConcurrentQueriesPerTenant, 25),
@@ -305,6 +323,7 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 			return err
 		}
 	}
+	env.RunInfo.APIAndSourcesReadyNS = time.Since(stage).Nanoseconds()
 	fmt.Fprintf(out, "Databases and API ready in %s\n", elapsed(stage))
 	if err := env.mintIdentities(); err != nil {
 		return fmt.Errorf("mint reference identities: %w", err)
@@ -370,10 +389,11 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 			env.TLSConfig.ServerName = "data-fabric-mcp"
 		}
 	}
+	env.RunInfo.MCPReadySinceStartNS = time.Since(start).Nanoseconds()
 	fmt.Fprintf(out, "Policy loaded and remote MCP ready in %s\n", elapsed(stage))
 
 	stage = time.Now()
-	if err := env.verifyReuse(ctx); err != nil {
+	if err := env.verifyReuse(ctx, start); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "app-b reused %d sources via REST and MCP in %s\n", len(env.Sources), elapsed(stage))
@@ -386,6 +406,25 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 	}
 	if check != nil {
 		return check(ctx, env)
+	}
+	return nil
+}
+
+// validateComparisonOptions prevents an experimental test topology from
+// silently affecting the regular reference or a multi-replica configuration.
+func validateComparisonOptions(options Options) error {
+	switch options.ComparisonMetadata {
+	case "":
+		return nil
+	case "mysql", "sqlite":
+	default:
+		return fmt.Errorf("comparison metadata must be mysql or sqlite")
+	}
+	if options.Image == "" || !options.NoPull {
+		return fmt.Errorf("metadata comparison requires an existing no-pull image")
+	}
+	if options.MultiReplica || options.TrinoIntegration {
+		return fmt.Errorf("metadata comparison requires the single-node reference topology")
 	}
 	return nil
 }
@@ -440,6 +479,9 @@ func newStack(root, directory string, options Options) *composeStack {
 		"API_PORT":                             "8080",
 		"MCP_HTTPS_PORT":                       "8443",
 	}
+	if options.ComparisonMetadata != "" {
+		env["DF_REFERENCE_COMPARISON_DRIVER"] = options.ComparisonMetadata
+	}
 	var secrets []string
 	if options.MultiReplica {
 		deployment := "reference-" + randomHex(6)
@@ -469,6 +511,7 @@ func newStack(root, directory string, options Options) *composeStack {
 		env: env, redact: strings.NewReplacer(secrets...), multiReplica: options.MultiReplica,
 		trinoIntegration:          options.TrinoIntegration,
 		noPull:                    options.NoPull,
+		comparisonMetadata:        options.ComparisonMetadata,
 		directContainerNetworking: options.DirectContainerNetworking,
 		gatewayMemoryLimitBytes:   options.GatewayMemoryLimitBytes,
 	}
