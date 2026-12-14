@@ -54,6 +54,25 @@ docker compose --project-name data-fabric-sqlite down
 
 Do not add `--volumes` unless intentionally discarding the metadata. See the [prototype backup and restore procedure](sqlite-metadata-prototype.md#experimental-backup-and-restore); store snapshots and key backups separately from the live volume. The remote CI acceptance exercises a synthetic PostgreSQL source, TLS MCP, cross-tenant denial, snapshot restore and restart; it does not establish all database, client, platform or disaster-recovery behavior.
 
+## Codex connection troubleshooting
+
+Run these checks from `deploy/sqlite`; use your configured project name and ports if they differ from the defaults.
+
+- **Expired or missing token:** mint a fresh token for the same user and tenant, export it as `MCP_ACCESS_TOKEN`, and start a new Codex session. The local token lasts at most 15 minutes and is not refreshed automatically.
+
+  ```sh
+  export MCP_ACCESS_TOKEN="$(python3 ../../scripts/mcp/onboard.py token --directory . --user local-operator --tenant local)"
+  ```
+
+- **TLS trust failure:** check that `CODEX_CA_CERTIFICATE` points to the intended `tls/tls.crt`, and that the URL hostname matches the certificate. `openssl x509 -in tls/tls.crt -noout -ext basicConstraints` identifies the older `CA:TRUE` local certificates that the observed Codex client rejected. Existing pairs are preserved; arrange a certificate rotation and update client trust if needed. Do not replace the metadata keyring or disable TLS verification.
+- **Service unavailable:** inspect `docker compose --project-name data-fabric-sqlite ps` and the local network route. The command below verifies the certificate and reaches the authentication boundary; `401` is expected without a token. A TLS or connection error needs investigation before testing authorization.
+
+  ```sh
+  curl -sS --cacert "$PWD/tls/tls.crt" https://localhost:8443/mcp -o /dev/null -w '%{http_code}\n'
+  ```
+
+The [client observation](sqlite-codex-acceptance.md) includes a token that expired during upstream model retries and a WSL loopback failure. Neither is evidence that every client or network behaves the same way.
+
 ## Synthetic OIDC runtime acceptance
 
 A separate [source-runtime acceptance test](../../cmd/server/sqlite_runtime_oidc_test.go) uses a temporary HTTPS issuer and signed synthetic tokens with debug-mode SQLite and TLS MCP. It checks an authorized query, invalid or missing tokens, cross-tenant denial, and a query after restart. This does not change the local Compose profile, establish a WorkBuddy or Codex login flow, or make SQLite a supported production deployment.

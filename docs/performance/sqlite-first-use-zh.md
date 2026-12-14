@@ -46,6 +46,25 @@ docker compose --project-name data-fabric-sqlite down
 
 除非明确要丢弃元数据，否则不要加 `--volumes`。备份恢复参见[原型说明](sqlite-metadata-prototype-zh.md#实验性备份与恢复)，并将快照和密钥备份与运行卷分开保存。远端 CI 验证合成 PostgreSQL、TLS MCP、跨租户拒绝、快照恢复和重启；它不代表所有数据库、客户端、平台或灾难恢复场景均已验证。
 
+## Codex 连接排查
+
+以下命令从 `deploy/sqlite` 执行；如果修改过项目名或端口，请使用实际配置。
+
+- **令牌过期或缺失：**为同一用户和租户重新生成令牌，设置 `MCP_ACCESS_TOKEN`，再启动新的 Codex 会话。本机令牌最长有效 15 分钟，不会自动刷新。
+
+  ```sh
+  export MCP_ACCESS_TOKEN="$(python3 ../../scripts/mcp/onboard.py token --directory . --user local-operator --tenant local)"
+  ```
+
+- **TLS 信任失败：**确认 `CODEX_CA_CERTIFICATE` 指向正确的 `tls/tls.crt`，并确认 URL 主机名与证书一致。可用 `openssl x509 -in tls/tls.crt -noout -ext basicConstraints` 检查；观察到的 Codex 客户端会拒绝旧的 `CA:TRUE` 本机证书。已有证书会保留，必要时规划证书轮换并更新客户端信任；不要替换元数据密钥环或关闭 TLS 验证。
+- **服务不可用：**检查 `docker compose --project-name data-fabric-sqlite ps` 和本机网络路由。下面的命令验证证书并访问认证边界；未携带令牌时返回 `401` 属于预期。若出现 TLS 或连接错误，应先排查，再测试权限。
+
+  ```sh
+  curl -sS --cacert "$PWD/tls/tls.crt" https://localhost:8443/mcp -o /dev/null -w '%{http_code}\n'
+  ```
+
+[客户端观察记录](sqlite-codex-acceptance-zh.md)包含一次上游模型重试导致令牌过期和一次 WSL 回环失败；这些现象不代表所有客户端或网络。
+
 ## 合成 OIDC 运行时验收
 
 独立的[源码运行时验收测试](../../cmd/server/sqlite_runtime_oidc_test.go)使用临时 HTTPS 身份签发服务和合成签名令牌，验证调试模式 SQLite 与 TLS MCP：覆盖授权查询、缺失或无效令牌、跨租户拒绝，以及重启后查询。该测试不会改变本地 Compose 配置，也不能证明 WorkBuddy 或 Codex 登录流程可用，更不代表 SQLite 已成为受支持的生产部署。
