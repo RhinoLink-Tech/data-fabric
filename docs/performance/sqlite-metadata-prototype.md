@@ -26,6 +26,8 @@ Use the same CGO-enabled experimental binary. The destination's parent must alre
 
 If the command reports a failure after publishing the file, inspect and remove that new file before retrying; it never overwrites it. The output is owner-only but still contains sensitive metadata. Protect it and store credential vault keys separately using your normal key-backup procedures: keys are not included in the snapshot, and the restored deployment must have the correct keyring. Validate the restore in an isolated environment and configure the service to use the new path only after verification. These commands do not replace an existing database or implement MySQL migration. Never copy only the main SQLite file as a live backup.
 
+The [versioned upgrade acceptance](sqlite-versioned-upgrade.md) records a bounded synthetic upgrade and isolated rollback for one explicitly identified schema-changing pair. Check the linked Actions run before relying on a particular candidate.
+
 ## Local first-use profile
 
 The [experimental Compose profile](sqlite-first-use.md) provides a loopback-only REST endpoint and a TLS MCP endpoint with local test JWTs, plus a persistent SQLite volume. It is a developer evaluation path, not the public WorkBuddy/OAuth integration.

@@ -100,6 +100,12 @@ func startSQLiteRuntime(t *testing.T, dbPath, address, jwtSecret, keyJSON, parse
 		args := []string{"run", "--rm", "--name", containerName, "--network", "host",
 			"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 			"--mount", "type=bind,source=" + filepath.Dir(dbPath) + ",target=" + filepath.Dir(dbPath)}
+		if configDir := os.Getenv("DF_SQLITE_UPGRADE_CONFIG_DIR"); configDir != "" {
+			if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("DF_SQLITE_UPGRADE_ACCEPTANCE") != "github-ci" {
+				t.Fatal("upgrade configuration mount requires the isolated CI fixture")
+			}
+			args = append(args, "--mount", "type=bind,source="+configDir+",target=/app/configs,readonly")
+		}
 		for _, value := range cmd.Env {
 			if strings.HasPrefix(value, "DF_SQLITE_RUNTIME_HELPER=") || strings.HasPrefix(value, "HOME=") || strings.HasPrefix(value, "PATH=") {
 				continue
