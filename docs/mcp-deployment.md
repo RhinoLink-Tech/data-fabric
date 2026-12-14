@@ -122,6 +122,15 @@ readable by the non-root MCP container through the numeric
 `0640`. Do not make the private key world-readable. The directory must allow
 that group to traverse it.
 
+For a local Codex trial, start Codex with `CODEX_CA_CERTIFICATE` set to the
+absolute path of `tls/tls.crt`. Newly generated local certificates are
+server certificates and can be explicitly trusted by the client. The
+initializer deliberately preserves older certificates: if an older local
+certificate is rejected, plan a certificate rotation and update client trust
+at the same time. Back up the existing certificate and private key securely;
+do not replace `.env`, credential keys or metadata to rotate TLS. Never
+disable certificate verification.
+
 ### 3. Start the stack
 
 ```bash

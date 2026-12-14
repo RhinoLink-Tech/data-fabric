@@ -71,6 +71,8 @@ python3 scripts/mcp/onboard.py init
 
 初始化生成的自签名 TLS 证书仅用于 `localhost`、`data-fabric.local` 和 `127.0.0.1` 私有试用。互联网部署应替换为域名证书。MCP 私钥通过 `DATA_FABRIC_TLS_GID` 指定的数字 supplementary group 交给非 root 容器读取，权限为 `0640`；不要把私钥改成 world-readable。私钥目录也必须允许该组进入。初始化会先校验已有 keyring 结构、active ID 和密钥长度；发现不一致时停止，不会自动替换密钥。
 
+本机 Codex 试用时，在启动 Codex 的环境中将 `CODEX_CA_CERTIFICATE` 设置为 `tls/tls.crt` 的绝对路径。新生成的本机证书是服务端证书，可由客户端显式信任。初始化会保留旧证书；如果客户端拒绝旧证书，应规划证书轮换并同步更新客户端信任，先安全备份原证书和私钥。轮换 TLS 不需要替换 `.env`、凭证密钥或元数据。不要关闭证书验证。
+
 ## 2. 启动与诊断
 
 ```bash

@@ -345,6 +345,32 @@ class TLSPairTests(unittest.TestCase):
             onboard.command_doctor(args)
         return output.getvalue()
 
+    def test_generated_certificate_is_a_trusted_server_end_entity(self):
+        details = subprocess.run(
+            ["openssl", "x509", "-in", str(self.cert), "-noout", "-text"],
+            check=True, capture_output=True, text=True, timeout=10,
+        ).stdout
+        self.assertRegex(details, r"Basic Constraints: critical\s+CA:FALSE")
+        self.assertIn("TLS Web Server Authentication", details)
+        verify = ["openssl", "verify", "-CAfile", str(self.cert), "-purpose", "sslserver"]
+        valid = subprocess.run(verify + ["-verify_hostname", "localhost", str(self.cert)],
+                               capture_output=True, text=True, timeout=10)
+        wrong_host = subprocess.run(verify + ["-verify_hostname", "unrelated.example", str(self.cert)],
+                                    capture_output=True, text=True, timeout=10)
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        self.assertNotEqual(wrong_host.returncode, 0)
+
+    def test_legacy_ca_certificate_is_preserved(self):
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+             "-keyout", str(self.key), "-out", str(self.cert), "-subj", "/CN=localhost",
+             "-addext", "basicConstraints=critical,CA:TRUE"],
+            check=True, capture_output=True, timeout=10,
+        )
+        before = self.snapshot()
+        self.assertEqual(onboard.init_tls(self.deploy, os.getgid()), "kept existing TLS certificate and key")
+        self.assertEqual(self.snapshot(), before)
+
     def test_matching_pair_is_preserved_and_passes_doctor(self):
         before = self.snapshot()
         self.assertEqual(onboard.init_tls(self.deploy, os.getgid()), "kept existing TLS certificate and key")
