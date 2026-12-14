@@ -13,6 +13,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 VOLUME = "/var/lib/data-fabric"
 ENV_FILE = ROOT / "deploy/sqlite/.env"
+TRANSFER_TIMEOUT = 600
+INSPECTION_TIMEOUT = 30
 
 
 class SnapshotError(Exception):
@@ -29,8 +31,11 @@ def compose(project, args, *, stdin=None, stdout=subprocess.PIPE):
     command = ["docker", "compose", "--project-name", project, "--env-file", str(ENV_FILE), "--file",
                str(ROOT / "deploy/sqlite/compose.yml"), *args]
     try:
+        timeout = TRANSFER_TIMEOUT if args and args[0] == "run" else INSPECTION_TIMEOUT
         result = subprocess.run(command, stdin=stdin, stdout=stdout,
-                                stderr=subprocess.PIPE, check=False)
+                                stderr=subprocess.PIPE, check=False, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise SnapshotError("Docker Compose timed out; inspect the project and volume before retrying") from exc
     except OSError as exc:
         raise SnapshotError("Docker Compose could not be started") from exc
     if result.returncode:
@@ -129,7 +134,7 @@ def current_database(project):
             continue
         try:
             inspected = subprocess.run(["docker", "inspect", ids[0]], stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, check=True)
+                                       stderr=subprocess.PIPE, check=True, timeout=INSPECTION_TIMEOUT)
             container = json.loads(inspected.stdout)[0]
             values = dict(item.split("=", 1) for item in container["Config"]["Env"] if "=" in item)
             mounts = [mount for mount in container["Mounts"] if mount.get("Destination") == VOLUME]
@@ -143,11 +148,13 @@ def current_database(project):
 
 
 def main():
-    global ENV_FILE
+    global ENV_FILE, TRANSFER_TIMEOUT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-name", default="data-fabric-sqlite")
     parser.add_argument("--env-file", type=Path, default=ENV_FILE, help="original private profile configuration")
     parser.add_argument("--database", help="expected current database filename in the metadata volume")
+    parser.add_argument("--timeout-seconds", type=int, default=600,
+                        help="maximum seconds per snapshot transfer (default: 600)")
     sub = parser.add_subparsers(dest="action", required=True)
     backup = sub.add_parser("backup")
     backup.add_argument("output", type=Path)
@@ -155,6 +162,9 @@ def main():
     restore.add_argument("input", type=Path)
     restore.add_argument("--output-name", required=True, help="new database filename in the metadata volume")
     args = parser.parse_args()
+    if args.timeout_seconds < 1 or args.timeout_seconds > 86400:
+        raise SnapshotError("timeout must be between 1 and 86400 seconds")
+    TRANSFER_TIMEOUT = args.timeout_seconds
     ENV_FILE = args.env_file.expanduser().resolve(strict=True)
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.project_name):
         raise SnapshotError("invalid Compose project name")

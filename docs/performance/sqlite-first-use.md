@@ -65,6 +65,8 @@ The command refuses an existing output. It selects the current Compose metadata 
 
 To restore, stop both services and every other process that can access the volume. Use the same original `.env` and keyring, and restore to a new filename; the command does not replace the live database. Verify the restored file in an isolated profile before using it. This example restores within the existing volume, so separately retain the host snapshot:
 
+Docker inspection commands time out after 30 seconds; snapshot helper operations default to 600 seconds each. For large snapshots, pass `--timeout-seconds N` before `backup` or `restore` (1–86400 seconds). A timeout stops the local Docker CLI, but does not prove that a Docker container has stopped; inspect the project and volume before retrying, and retain the original data and keys.
+
 ```sh
 docker compose --project-name data-fabric-sqlite down
 python3 ../../scripts/sqlite/volume_snapshot.py restore "$HOME/data-fabric-backups/metadata.sqlite" --output-name restored.sqlite
