@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Prepare WorkBuddy Expert v1.0.4 to use the published online connector by default, with an explicit self-hosted build option. At merge time the new package had not been submitted to WorkBuddy or independently accepted by a user (#917).
+- Give actionable, secret-safe failure guidance for the experimental SQLite snapshot wrapper, while retaining its existing safety checks (#931).
 
 ### Fixed
 - Remove one trailing statement terminator before Oracle batch pagination, refuse multiple statements, and keep a trailing `--` comment from swallowing the appended page clause (#739).
