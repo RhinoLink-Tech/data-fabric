@@ -24,9 +24,19 @@ DF_TOKEN="$(python3 ../../scripts/mcp/onboard.py token --directory . --user loca
 curl --fail -H "Authorization: Bearer $DF_TOKEN" http://127.0.0.1:8080/api/v1/datasources
 ```
 
-令牌默认有效 15 分钟，不会自动刷新；过期后重新执行生成命令。不要将令牌发到聊天、提交仓库或写入共享日志。MCP 地址为 `https://localhost:8443/mcp`，使用相同令牌。具体客户端能否信任此证书并配置令牌，需要在客户端内验证。这个配置不实现 WorkBuddy 公共平台的自动 OAuth 授权。
+令牌默认有效 15 分钟，不会自动刷新；过期后重新执行生成命令。不要将令牌发到聊天、提交仓库或写入共享日志。MCP 地址为 `https://localhost:8443/mcp`，使用相同令牌。具体客户端能否信任此证书并配置令牌，需要在客户端内验证。这个配置不实现 WorkBuddy 公共平台的自动 OAuth 授权。[Codex 观察记录](sqlite-codex-acceptance-zh.md)说明了一个客户端版本的测试结果及其限制。
 
 通过 REST 注册已授权的只读数据源，再通过 REST 或 MCP 查询；参见 [API 使用说明](../api_usage.md)和 [MCP 工具说明](../mcp-tools.md)。访问 Docker 宿主机上的数据库时可使用 `host.docker.internal`；数据库必须能被容器访问，账号应只拥有目标表的读取权限。
+
+使用当前初始化工具生成的证书进行本机 Codex 试用时，从 `deploy/sqlite` 目录显式设置信任和短时令牌：
+
+```sh
+export CODEX_CA_CERTIFICATE="$PWD/tls/tls.crt"
+export MCP_ACCESS_TOKEN="$DF_TOKEN"
+codex mcp add data-fabric-sqlite --url https://localhost:8443/mcp --bearer-token-env-var MCP_ACCESS_TOKEN
+```
+
+在该环境中启动新的 Codex 会话，然后查询有权限访问的数据源。令牌过期后重新生成，并用更新后的环境启动新会话；注册配置保存的是环境变量名，不是令牌。若修改了 `MCP_HTTPS_PORT`，请使用相应端口。初始化会保留已有证书；旧本机证书可能需要规划轮换并重新设置信任。不要关闭 TLS 验证，也不要为了更换证书而替换元数据密钥环。
 
 停止服务但保留元数据：
 

@@ -233,7 +233,17 @@ def init_tls(directory, group_id):
         raise OnboardingError("openssl is required to create the local TLS certificate")
     temp_dir = Path(tempfile.mkdtemp(prefix=".tls-init-", dir=tls_dir))
     temp_cert, temp_key = temp_dir / "tls.crt", temp_dir / "tls.key"
-    command = [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "365", "-keyout", str(temp_key), "-out", str(temp_cert), "-subj", "/CN=data-fabric.local", "-addext", "subjectAltName=DNS:data-fabric.local,DNS:localhost,IP:127.0.0.1"]
+    # This is a self-signed server certificate, not a certificate authority.
+    # Some TLS clients reject CA certificates when presented as server leaves,
+    # even when the same certificate was explicitly configured as trusted.
+    command = [
+        openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "365",
+        "-keyout", str(temp_key), "-out", str(temp_cert), "-subj", "/CN=data-fabric.local",
+        "-addext", "basicConstraints=critical,CA:FALSE",
+        "-addext", "keyUsage=critical,digitalSignature,keyEncipherment",
+        "-addext", "extendedKeyUsage=serverAuth",
+        "-addext", "subjectAltName=DNS:data-fabric.local,DNS:localhost,IP:127.0.0.1",
+    ]
     try:
         result = subprocess.run(command, cwd=directory, capture_output=True, text=True, timeout=30)
         if result.returncode:

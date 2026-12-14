@@ -16,6 +16,8 @@
 
 ## Codex
 
+使用当前初始化工具生成的本机试用证书时，在启动 Codex 的进程环境中将 `CODEX_CA_CERTIFICATE` 设置为 `tls/tls.crt` 的绝对路径。Windows PowerShell 示例：`$env:CODEX_CA_CERTIFICATE = 'C:\path\to\tls\tls.crt'`。保持 TLS 验证开启。已有证书不会被自动替换；若客户端拒绝旧的本机证书，请参照 [TLS 证书说明](mcp-deployment-zh.md)安排轮换并更新信任。
+
 1. 将整个 `data-fabric-query/` 目录复制到要使用该技能的项目的 `.agents/skills/` 下。项目内的路径应为 `.agents/skills/data-fabric-query/SKILL.md`。
 2. 优先方案：如果部署提供了专用的原生 OAuth 客户端，使用公开 Client ID 注册，并在浏览器完成授权。Skill 和项目配置中不会保存 bearer token。
 
