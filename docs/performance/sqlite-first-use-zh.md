@@ -74,3 +74,14 @@ python3 ../../scripts/sqlite/volume_snapshot.py restore "$HOME/data-fabric-backu
 ```
 
 脚本会检查所选 Compose 项目的全部容器，只要有容器仍可访问该卷就拒绝恢复。只有 `exited`、`created`、`dead` 视为已停止；`running`、`paused`（`docker compose unpause` 后会恢复）和 `restarting`（会自行重启）都不算停止。脚本无法发现其他项目或进程对该卷的访问。完成恢复不代表密钥环、数据源连接或灾难恢复已经验证；隔离验证之前请保留原元数据和密钥。
+
+## 快照操作故障排查
+
+脚本会给出简短的操作提示，不输出可能包含凭据或配置的 Docker Compose 原始错误。请在私有环境检查，不要将 `.env`、令牌、密钥、SQL 或 Docker 原始输出粘贴到 Issue。
+
+- **找不到 Docker 或 Compose：**安装 Docker 与 Compose 插件，并确保执行用户的 `PATH` 中能找到 Docker。
+- **Docker 守护进程不可用：**启动 Docker，并检查当前用户是否有访问权限；命令行工具存在不代表守护进程可以连接。
+- **缺少本地镜像：**构建或加载配置所引用的实验性 SQLite 镜像。快照命令使用 `--pull never`，不会自动下载镜像。
+- **无法读取配置：**在私有环境检查所选 `.env`、必填项和 Compose 配置，不要公开渲染后的配置。
+- **快照辅助命令或传输失败：**检查配置的元数据文件名、镜像和卷权限。重试前先检查所选项目与卷，保留原快照和密钥环。无法安全辨认的错误会显示通用提示，避免泄露原始诊断信息。
+- **超时：**本地 Docker 命令停止并不代表容器也已停止。重试前检查项目和卷；确需更长传输时间时再使用 `--timeout-seconds`。

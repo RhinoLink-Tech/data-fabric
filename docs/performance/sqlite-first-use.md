@@ -83,3 +83,14 @@ The script checks every container of the selected Compose project and refuses to
 | `exited`, `created`, `dead` | yes | no process inside it can touch the volume until an operator starts it |
 
 It cannot detect other projects or processes using the same volume. A restore alone does not verify the keyring, source connectivity, or disaster recovery. Never delete the original metadata or keys until an isolated restore has been checked.
+
+## Snapshot troubleshooting
+
+The wrapper reports a short operation-specific message and does not print Docker Compose's raw error output, which can contain credentials or configuration. Check details privately; do not paste `.env`, tokens, keys, SQL or raw Docker output into an issue.
+
+- **Docker executable or Compose unavailable:** install Docker and its Compose plugin, and make the Docker executable available in the invoking user's `PATH`.
+- **Docker daemon unavailable:** start Docker and verify the current user can access it. A running CLI alone does not prove the daemon is reachable.
+- **Required local image missing:** build or load the experimental SQLite image referenced by the profile. Snapshot commands use `--pull never` and do not download it automatically.
+- **Configuration could not be read:** privately verify the selected `.env`, required settings and Compose configuration. Avoid sharing the rendered configuration.
+- **Snapshot helper or transfer could not complete:** check the configured metadata filename, image and volume permissions. Inspect the selected project and volume before retrying; preserve the original snapshot and keyring. Unknown failures receive a generic message because raw diagnostics may contain secrets.
+- **Timeout:** the local Docker command may have stopped while its container continues. Inspect the project and volume before retrying; use `--timeout-seconds` only when a longer transfer is needed.
