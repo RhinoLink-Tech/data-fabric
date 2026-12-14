@@ -1,0 +1,87 @@
+name: Experimental SQLite versioned upgrade
+
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile.sqlite'
+      - '.dockerignore'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/server/main.go'
+      - 'cmd/server/sqlite_runtime*.go'
+      - 'cmd/server/sqlite_upgrade*.go'
+      - 'cmd/server/sqlite_snapshot*.go'
+      - 'internal/config/**'
+      - 'internal/model/datasource.go'
+      - 'internal/security/table_policy*.go'
+      - '.github/workflows/sqlite-upgrade-acceptance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  versioned-upgrade:
+    name: Experimental SQLite versioned upgrade and rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        env:
+          POSTGRES_USER: df_fixture
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: df_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U df_fixture -d df_fixture"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build exact old and candidate images
+        shell: bash
+        run: |
+          set -euo pipefail
+          old_revision=a83f2bbc8945a052e5d8f5d5574f3f4b33665ce3
+          git merge-base --is-ancestor "$old_revision" "$GITHUB_SHA"
+          git worktree add --detach "$RUNNER_TEMP/sqlite-old-source" "$old_revision"
+          if grep -Eq 'SharedReadOnly[[:space:]]+bool' "$RUNNER_TEMP/sqlite-old-source/internal/model/datasource.go"; then
+            echo 'Pinned old revision unexpectedly contains the new metadata field' >&2
+            exit 1
+          fi
+          grep -Eq 'SharedReadOnly[[:space:]]+bool' internal/model/datasource.go
+          docker build -f "$RUNNER_TEMP/sqlite-old-source/Dockerfile.sqlite" --build-arg DATA_FABRIC_SOURCE_REVISION="$old_revision" -t data-fabric:sqlite-old "$RUNNER_TEMP/sqlite-old-source"
+          docker build -f Dockerfile.sqlite --build-arg DATA_FABRIC_SOURCE_REVISION="$GITHUB_SHA" -t data-fabric:sqlite-candidate .
+          docker image inspect data-fabric:sqlite-old data-fabric:sqlite-candidate --format '{{.RepoTags}} {{.Id}} {{.Size}} bytes {{index .Config.Labels "org.opencontainers.image.revision"}}' | tee "$RUNNER_TEMP/sqlite-versioned-images.txt"
+      - name: Exercise synthetic upgrade, failure and isolated rollback
+        env:
+          DF_SQLITE_UPGRADE_ACCEPTANCE: github-ci
+          DF_SQLITE_RUNTIME_ACCEPTANCE: github-ci
+          DF_SQLITE_RUNTIME_PG_PORT: '5432'
+          DF_SQLITE_RUNTIME_SQLGLOT: /opt/data-fabric/python
+          DF_SQLITE_UPGRADE_OLD_IMAGE: data-fabric:sqlite-old
+          DF_SQLITE_UPGRADE_NEW_IMAGE: data-fabric:sqlite-candidate
+          CGO_ENABLED: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -tags datafabric_sqlite ./cmd/server -run '^TestSQLiteVersionedUpgradeAndIsolatedRollback$' -count=1 -v | tee "$RUNNER_TEMP/sqlite-versioned-upgrade.log"
+          grep -q '^--- PASS: TestSQLiteVersionedUpgradeAndIsolatedRollback ' "$RUNNER_TEMP/sqlite-versioned-upgrade.log"
+      - name: Save non-sensitive acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-sqlite-versioned-upgrade
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/sqlite-versioned-images.txt
+            ${{ runner.temp }}/sqlite-versioned-upgrade.log
