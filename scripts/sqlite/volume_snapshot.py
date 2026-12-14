@@ -27,6 +27,66 @@ class SnapshotError(Exception):
 STOPPED_STATES = frozenset({"exited", "created", "dead", "stopped"})
 
 
+def compose_operation(args):
+    """Return an operation label from fixed command structure, never user values."""
+    if not args:
+        return "SQLite Compose operation"
+    if args[0] == "config":
+        return "SQLite Compose configuration"
+    if args[0] == "ps":
+        return "SQLite Compose service inspection"
+    if args[0] == "run":
+        if "sqlite-metadata" in args:
+            index = args.index("sqlite-metadata")
+            if index + 1 < len(args) and args[index + 1] in {"backup", "restore"}:
+                return "SQLite snapshot " + args[index + 1] + " helper"
+        if "--entrypoint" in args:
+            index = args.index("--entrypoint")
+            entrypoint = args[index + 1] if index + 1 < len(args) else ""
+            return {"cat": "SQLite snapshot export", "sh": "SQLite snapshot import",
+                    "rm": "SQLite temporary snapshot cleanup"}.get(entrypoint, "SQLite snapshot operation")
+        return "SQLite snapshot operation"
+    return "SQLite Compose operation"
+
+
+def compose_failure(args, stderr):
+    """Classify a few known failures without exposing untrusted Docker output."""
+    operation = compose_operation(args)
+    if isinstance(stderr, bytes):
+        diagnostic = stderr.decode("utf-8", errors="replace").casefold()
+    elif isinstance(stderr, str):
+        diagnostic = stderr.casefold()
+    else:
+        diagnostic = ""
+    if "permission denied" in diagnostic and ("docker daemon" in diagnostic or "docker.sock" in diagnostic):
+        return (f"{operation}: access to the Docker daemon was denied; "
+                "verify the current user's Docker permissions")
+    if ("cannot connect to the docker daemon" in diagnostic or
+            "cannot connect to docker daemon" in diagnostic or
+            "is the docker daemon running" in diagnostic or
+            "failed to connect to the docker api" in diagnostic):
+        return (f"{operation}: cannot connect to the Docker daemon; "
+                "start Docker and verify the current user's access")
+    if ("docker: 'compose' is not a docker command" in diagnostic or
+            "unknown command: docker compose" in diagnostic):
+        return (f"{operation}: Docker Compose is unavailable; "
+                "install a supported Docker Compose plugin")
+    if args and args[0] == "run" and ("no such image" in diagnostic or
+                                          "image not found locally" in diagnostic):
+        return (f"{operation}: required local SQLite image was not found; "
+                "build or load the experimental image before retrying")
+    if args and args[0] == "config":
+        return ("SQLite Compose configuration could not be read; verify the profile's "
+                "private .env file and Compose configuration without sharing their contents")
+    if args and args[0] == "run":
+        return (f"{operation} could not start or complete; verify the configured metadata path, "
+                "image and volume permissions, and inspect the project and volume before retrying")
+    if args and args[0] == "ps":
+        return ("SQLite Compose service inspection failed; verify Docker is running and the "
+                "selected project can be inspected")
+    return f"{operation} failed; verify Docker and the SQLite profile configuration"
+
+
 def compose(project, args, *, stdin=None, stdout=subprocess.PIPE):
     command = ["docker", "compose", "--project-name", project, "--env-file", str(ENV_FILE), "--file",
                str(ROOT / "deploy/sqlite/compose.yml"), *args]
@@ -34,13 +94,16 @@ def compose(project, args, *, stdin=None, stdout=subprocess.PIPE):
         timeout = TRANSFER_TIMEOUT if args and args[0] == "run" else INSPECTION_TIMEOUT
         result = subprocess.run(command, stdin=stdin, stdout=stdout,
                                 stderr=subprocess.PIPE, check=False, timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        raise SnapshotError("Docker Compose timed out; inspect the project and volume before retrying") from exc
-    except OSError as exc:
-        raise SnapshotError("Docker Compose could not be started") from exc
+    except subprocess.TimeoutExpired:
+        raise SnapshotError(f"{compose_operation(args)} timed out; inspect the project and volume before retrying") from None
+    except FileNotFoundError:
+        raise SnapshotError("Docker executable was not found; install Docker and make it available in PATH") from None
+    except OSError:
+        raise SnapshotError("Docker could not be started; verify the installation and executable permissions") from None
     if result.returncode:
-        # Compose diagnostics can contain configuration values; do not echo them.
-        raise SnapshotError("Docker Compose operation failed; check Docker and the profile configuration")
+        # Docker output can contain secrets, SQL, paths or configuration. Only
+        # return static messages for recognized causes; never expose the output.
+        raise SnapshotError(compose_failure(args, result.stderr))
     return result.stdout
 
 
