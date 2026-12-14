@@ -117,6 +117,20 @@ def remove_temporary(project, name):
                       "api", "-f", "--", f"{VOLUME}/{name}"])
 
 
+def finish_temporary_cleanup(project, name):
+    """Keep the original operation failure if cleanup also fails."""
+    original_error = sys.exc_info()[1]
+    try:
+        remove_temporary(project, name)
+    except (SnapshotError, OSError):
+        message = (f"temporary snapshot cleanup failed for {VOLUME}/{name}; "
+                   "inspect the project and volume before retrying")
+        if original_error is not None:
+            print(f"warning: {message}", file=sys.stderr)
+        else:
+            raise SnapshotError(message) from None
+
+
 def validate_local_parent(path):
     parent = path.parent.resolve(strict=True)
     info = parent.stat()
@@ -259,7 +273,7 @@ def main():
             raise
         finally:
             if created:
-                remove_temporary(args.project_name, temporary)
+                finish_temporary_cleanup(args.project_name, temporary)
         print("Snapshot saved. Back up the original credential keys separately.")
     else:
         output_name = filename(args.output_name)
@@ -282,7 +296,7 @@ def main():
             if fd != -1:
                 os.close(fd)
             if created:
-                remove_temporary(args.project_name, temporary)
+                finish_temporary_cleanup(args.project_name, temporary)
         print(f"Restored to {VOLUME}/{output_name}; use the original credential keyring before starting services.")
 
 
