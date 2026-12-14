@@ -42,6 +42,8 @@ A separate [source-runtime acceptance test](../../cmd/server/sqlite_runtime_oidc
 
 ## CI-only resource evidence
 
+A newer [same-workload metadata comparison](equivalent-metadata-comparison.md) holds the image, debug mode, synthetic source fixtures and OIDC checks constant across backends.
+
 The [SQLite candidate workflow](../../.github/workflows/sqlite-metadata-prototype.yml) builds the SQLite/Core, Core/MySQL and full gateway images from the same source revision. Its isolated first-use test records the cached-image Compose readiness duration and Docker statistics for the two SQLite gateway containers after readiness and again after synthetic REST/MCP queries and a denied cross-tenant request. Readiness excludes image download/build, initialization and human setup. On the same runner, a separate disposable Core/MySQL reference profile records its component-level Docker statistics and public smoke outcomes. The workflow artifact retains the image identities, size records and raw logs.
 
 These are sequential, single-run observations, not measured resource ceilings or an application benchmark. Docker memory statistics are not process RSS or peak memory. The reference stack also contains synthetic source databases and a test identity service; do not compare its total directly with only the two SQLite gateway containers. To assess added deployment cost, examine the gateway containers and MySQL metadata service separately from existing business sources and identity services. SQLite uses debug mode and local JWT, while the reference uses release mode and OIDC; the profiles do not establish equivalent security, independent adoption, production capacity or SQLite readiness for release.

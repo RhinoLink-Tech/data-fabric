@@ -75,12 +75,32 @@ type evidence struct {
 // Check writes a JSON line per selected case and transport. Failures are
 // collected so an acceptance run can expose several regressions at once.
 func Check(ctx context.Context, env *reference.Environment, out io.Writer, smoke bool) error {
+	return checkScenarios(ctx, env, out, func(test scenario) bool { return !smoke || test.smoke })
+}
+
+// CheckMetadataComparison runs the same bounded query and authorization cases
+// for both experimental backends. The metadata-service outage case (A27) is
+// deliberately excluded: SQLite has no separate database service to stop.
+func CheckMetadataComparison(ctx context.Context, env *reference.Environment, out io.Writer) error {
+	return checkScenarios(ctx, env, out, metadataComparisonCase)
+}
+
+func metadataComparisonCase(test scenario) bool {
+	switch test.id {
+	case "A01", "A05", "A06", "A12", "A13", "A14", "A15", "A16", "A17", "A19":
+		return true
+	default:
+		return false
+	}
+}
+
+func checkScenarios(ctx context.Context, env *reference.Environment, out io.Writer, include func(scenario) bool) error {
 	httpClient := newHTTP(env)
 	defer httpClient.CloseIdleConnections()
 	encoder := json.NewEncoder(out)
 	var failures []error
 	for _, test := range matrix {
-		if smoke && !test.smoke {
+		if !include(test) {
 			continue
 		}
 		for _, kind := range []surface{rest, mcpHTTP} {

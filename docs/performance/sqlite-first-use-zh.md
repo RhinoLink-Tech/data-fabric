@@ -42,6 +42,8 @@ docker compose --project-name data-fabric-sqlite down
 
 ## 仅用于 CI 的资源证据
 
+后续的[等任务元数据对照](equivalent-metadata-comparison-zh.md)让两个后端使用相同镜像、debug 模式、合成数据源和 OIDC 检查。
+
 [SQLite 候选工作流](../../.github/workflows/sqlite-metadata-prototype.yml)从同一源码版本构建 SQLite/Core、Core/MySQL 和完整网关镜像。隔离的首次使用测试会记录镜像已缓存时 Compose 启动到就绪的耗时，并分别在服务就绪后、完成合成 REST/MCP 查询和跨租户拒绝后，记录两个 SQLite 网关容器的 Docker 统计；就绪耗时不包括下载、构建、初始化或人工配置。同一台运行器还会启动独立的 Core/MySQL 参考配置，记录各组件的 Docker 统计和公开接口冒烟结果。工作流制品保留镜像身份、体积和原始日志。
 
 这些是顺序执行的单次观察，不是资源上限或应用性能基准；Docker 内存统计不等于进程 RSS 或峰值内存。MySQL 参考配置还包含合成数据源和测试身份服务，不能将其总量直接与两个 SQLite 网关容器相比。评估新增部署成本时，应把网关和 MySQL 元数据库与已有业务数据源、身份服务分开看。SQLite 使用 debug 模式和本机 JWT，参考配置使用 release 模式和 OIDC；这些结果不能证明安全能力等价、独立用户采用、生产容量或 SQLite 已满足发布条件。
