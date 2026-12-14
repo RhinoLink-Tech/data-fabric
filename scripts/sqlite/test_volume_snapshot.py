@@ -1,6 +1,8 @@
 import json
+import io
 import subprocess
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,6 +10,24 @@ import volume_snapshot as snapshot
 
 
 class SourceSelectionTest(unittest.TestCase):
+    def test_cleanup_failure_preserves_original_error(self):
+        output = io.StringIO()
+        with patch.object(snapshot, "remove_temporary", side_effect=snapshot.SnapshotError("secret")), redirect_stderr(output):
+            with self.assertRaisesRegex(ValueError, "original failure"):
+                try:
+                    raise ValueError("original failure")
+                finally:
+                    snapshot.finish_temporary_cleanup("sample", ".snapshot-test.sqlite")
+        self.assertIn(".snapshot-test.sqlite", output.getvalue())
+        self.assertNotIn("secret", output.getvalue())
+
+    def test_cleanup_failure_after_success_is_actionable(self):
+        with patch.object(snapshot, "remove_temporary", side_effect=snapshot.SnapshotError("secret")):
+            with self.assertRaises(snapshot.SnapshotError) as caught:
+                snapshot.finish_temporary_cleanup("sample", ".snapshot-test.sqlite")
+        self.assertIn(".snapshot-test.sqlite", str(caught.exception))
+        self.assertNotIn("secret", str(caught.exception))
+
     def test_compose_timeout_is_sanitized_and_bounded(self):
         with patch.object(snapshot.subprocess, "run", side_effect=subprocess.TimeoutExpired("secret-value", 30)) as run:
             with self.assertRaises(snapshot.SnapshotError) as error:
