@@ -58,6 +58,9 @@ def compose_failure(args, stderr):
         diagnostic = stderr.casefold()
     else:
         diagnostic = ""
+    if "permission denied" in diagnostic and ("docker daemon" in diagnostic or "docker.sock" in diagnostic):
+        return (f"{operation}: access to the Docker daemon was denied; "
+                "verify the current user's Docker permissions")
     if ("cannot connect to the docker daemon" in diagnostic or
             "cannot connect to docker daemon" in diagnostic or
             "is the docker daemon running" in diagnostic or

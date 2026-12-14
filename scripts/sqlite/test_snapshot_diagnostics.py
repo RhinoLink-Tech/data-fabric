@@ -39,6 +39,11 @@ class ComposeDiagnosticsTest(unittest.TestCase):
         self.assertIn("cannot connect to the Docker daemon", error)
         self.assertIn("service inspection", error)
 
+    def test_denied_daemon_access_has_permissions_guidance(self):
+        error = self.error_for(["ps"], stderr=("permission denied while trying to connect to the Docker daemon socket " + self.marker).encode())
+        self.assertIn("access to the Docker daemon was denied", error)
+        self.assertIn("permissions", error)
+
     def test_missing_compose_plugin_has_install_guidance(self):
         error = self.error_for(["config"], stderr=("docker: 'compose' is not a docker command " + self.marker).encode())
         self.assertIn("Docker Compose is unavailable", error)
