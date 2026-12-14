@@ -97,6 +97,32 @@ class ComposeDiagnosticsTest(unittest.TestCase):
             self.assertNotIn(self.marker.encode(), result.stdout + result.stderr)
             self.assertFalse(output.exists())
 
+    def test_failed_export_removes_partial_output_and_owned_temporary_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env_file = root / "profile.env"
+            env_file.write_text("SYNTHETIC=1\n", encoding="utf-8")
+            destination = root / "backup.sqlite"
+            calls = []
+
+            def fake_compose(_project, args, *, stdin=None, stdout=subprocess.PIPE):
+                calls.append(args)
+                if args[0] == "run" and "cat" in args:
+                    stdout.write(self.marker.encode())
+                    raise snapshot.SnapshotError("SQLite snapshot export could not complete")
+                return b""
+
+            argv = ["volume_snapshot.py", "--env-file", str(env_file), "backup", str(destination)]
+            with patch.object(sys, "argv", argv), patch.object(snapshot, "current_database", return_value="metadata.sqlite"), \
+                 patch.object(snapshot, "ENV_FILE", snapshot.ENV_FILE), \
+                 patch.object(snapshot, "TRANSFER_TIMEOUT", snapshot.TRANSFER_TIMEOUT), \
+                 patch.object(snapshot, "compose", side_effect=fake_compose):
+                with self.assertRaises(snapshot.SnapshotError) as caught:
+                    snapshot.main()
+            self.assertNotIn(self.marker, str(caught.exception))
+            self.assertFalse(destination.exists())
+            self.assertTrue(any("rm" in args for args in calls))
+
     def test_existing_backup_is_never_overwritten(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
