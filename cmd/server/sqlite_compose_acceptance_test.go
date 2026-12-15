@@ -23,15 +23,6 @@ import (
 	protocol "github.com/mark3labs/mcp-go/mcp"
 )
 
-func composePort(t *testing.T) string {
-	t.Helper()
-	_, port, err := net.SplitHostPort(freeSQLiteRuntimeAddress(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return port
-}
-
 func composeTokenSecret(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -116,6 +107,45 @@ func sqliteComposeResources(t *testing.T, phase, project, envFile, composeFile s
 	}
 }
 
+// sqliteComposeCodex uses the real Codex app-server as a programmatic MCP
+// client. It does not issue a model request or demonstrate an interactive user.
+func sqliteComposeCodex(t *testing.T, root, dir, endpoint, sourceID, user, tenant, expected string) {
+	t.Helper()
+	if os.Getenv("DF_SQLITE_CODEX_ACCEPTANCE") != "github-ci" {
+		return
+	}
+	tokenCommand := exec.Command("python3", filepath.Join(root, "scripts/mcp/onboard.py"),
+		"token", "--directory", dir, "--user", user, "--tenant", tenant)
+	token, err := tokenCommand.Output()
+	if err != nil || strings.TrimSpace(string(token)) == "" {
+		t.Fatal("could not create the isolated Codex test identity")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
+	defer cancel()
+	// Earlier MCP checks use the same peer-address bucket. Allow its default
+	// 10-request burst to refill at 60/min before starting another client;
+	// a 429 during initialization can surface as an opaque transport error.
+	t.Log("Pacing Codex check for the default shared MCP rate limit")
+	select {
+	case <-time.After(10 * time.Second):
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for the MCP rate-limit refill")
+	}
+	cmd := exec.CommandContext(ctx, "node", filepath.Join(root, "scripts/sqlite/codex_client_probe.js"))
+	cmd.Env = append(os.Environ(),
+		"DF_SQLITE_CODEX_URL="+endpoint,
+		"DF_SQLITE_CODEX_SOURCE_ID="+sourceID,
+		"DF_SQLITE_CODEX_EXPECT="+expected,
+		"DF_SQLITE_CODEX_TOKEN="+strings.TrimSpace(string(token)),
+		"CODEX_CA_CERTIFICATE="+filepath.Join(dir, "tls/tls.crt"),
+	)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Codex MCP %s check failed: %s", expected, output)
+	}
+	t.Log(strings.TrimSpace(string(output)))
+}
+
 func TestSQLiteComposeFirstUse(t *testing.T) {
 	if os.Getenv("DF_SQLITE_RUNTIME_ACCEPTANCE") != "github-ci" || os.Getenv("GITHUB_ACTIONS") != "true" {
 		t.Skip("isolated GitHub CI fixture required")
@@ -142,10 +172,11 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 	if output, err := init.CombinedOutput(); err != nil {
 		t.Fatalf("profile init: %s", output)
 	}
-	apiPort, mcpPort := composePort(t), composePort(t)
 	envFile := filepath.Join(dir, ".env")
 	composeFile := filepath.Join(root, "deploy/sqlite/compose.yml")
-	env := append(os.Environ(), "DATA_FABRIC_SQLITE_IMAGE="+image, "DATA_FABRIC_SQLITE_TLS_DIR="+filepath.Join(dir, "tls"), "API_PORT="+apiPort, "MCP_HTTPS_PORT="+mcpPort)
+	// Let Docker reserve distinct host ports atomically. Selecting free ports
+	// and closing their listeners before Compose starts can race another bind.
+	env := append(os.Environ(), "DATA_FABRIC_SQLITE_IMAGE="+image, "DATA_FABRIC_SQLITE_TLS_DIR="+filepath.Join(dir, "tls"), "API_PORT=0", "MCP_HTTPS_PORT=0")
 	run := func(path string, args ...string) {
 		t.Helper()
 		base := []string{"compose", "--project-name", project, "--env-file", envFile, "--file", composeFile}
@@ -154,6 +185,24 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("compose %s failed: %s", args[0], output)
 		}
+	}
+	publishedPorts := func(path string) (string, string) {
+		t.Helper()
+		get := func(service, target string) string {
+			t.Helper()
+			cmd := exec.Command("docker", "compose", "--project-name", project, "--env-file", envFile, "--file", composeFile, "port", service, target)
+			cmd.Env = append(env, "DATA_FABRIC_SQLITE_PATH="+path)
+			output, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("read %s published port: %v", service, err)
+			}
+			host, port, err := net.SplitHostPort(strings.TrimSpace(string(output)))
+			if err != nil || host != "127.0.0.1" || port == "" || port == "0" {
+				t.Fatalf("invalid %s loopback port: %q", service, output)
+			}
+			return port
+		}
+		return get("api", "8080"), get("mcp", "8081")
 	}
 	metadataPath := "/var/lib/data-fabric/metadata.sqlite"
 	t.Cleanup(func() {
@@ -165,6 +214,7 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 	readyStart := time.Now()
 	run(metadataPath, "up", "--detach", "--wait", "--wait-timeout", "120")
 	t.Logf("SQLITE_COMPOSE_READY_MS=%d", time.Since(readyStart).Milliseconds())
+	apiPort, mcpPort := publishedPorts(metadataPath)
 	sqliteComposeResources(t, "ready", project, envFile, composeFile, env)
 	manager := security.NewJWTManager(composeTokenSecret(t, envFile), time.Hour)
 	alice, err := manager.GenerateToken("alice", "team-a", "alice", []string{"user"})
@@ -232,6 +282,8 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 		t.Fatal("foreign tenant MCP query accepted")
 	}
 	foreignMCP.Close()
+	sqliteComposeCodex(t, root, dir, mcpURL, sourceID, "alice", "team-a", "allow")
+	sqliteComposeCodex(t, root, dir, mcpURL, sourceID, "bob", "team-b", "deny")
 	sqliteComposeResources(t, "after-first-query", project, envFile, composeFile, env)
 	snapshotDir := t.TempDir()
 	if err := os.Chmod(snapshotDir, 0o700); err != nil {
@@ -256,6 +308,9 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 	snapshot(true, "restore", snapshotPath, "--output-name", "restored.sqlite")
 	snapshot(false, "restore", snapshotPath, "--output-name", "restored.sqlite")
 	run("/var/lib/data-fabric/restored.sqlite", "up", "--detach", "--wait", "--wait-timeout", "120")
+	apiPort, mcpPort = publishedPorts("/var/lib/data-fabric/restored.sqlite")
+	api = "http://127.0.0.1:" + apiPort
+	mcpURL = "https://localhost:" + mcpPort + "/mcp"
 	code, after := sqliteREST(t, "GET", api+"/api/v1/datasources/"+sourceID, alice, nil)
 	if code != 200 || after["data"] == nil {
 		t.Fatal("source not restored in Compose profile")
@@ -266,6 +321,8 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 		t.Fatal("MCP query failed after restore")
 	}
 	mcpClient.Close()
+	sqliteComposeCodex(t, root, dir, mcpURL, sourceID, "alice", "team-a", "allow")
+	sqliteComposeCodex(t, root, dir, mcpURL, sourceID, "bob", "team-b", "deny")
 	// After a path change, back up the running file automatically; reject stale configuration.
 	code, _ = sqliteREST(t, "PUT", api+"/api/v1/datasources/"+sourceID, alice, map[string]any{"name": "restored-orders"})
 	if code != http.StatusOK {
@@ -278,6 +335,8 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 	run("/var/lib/data-fabric/restored.sqlite", "down")
 	snapshotForPath("/var/lib/data-fabric/restored.sqlite", true, "restore", roundtrip, "--output-name", "roundtrip.sqlite")
 	run("/var/lib/data-fabric/roundtrip.sqlite", "up", "--detach", "--wait", "--wait-timeout", "120")
+	apiPort, _ = publishedPorts("/var/lib/data-fabric/roundtrip.sqlite")
+	api = "http://127.0.0.1:" + apiPort
 	code, after = sqliteREST(t, "GET", api+"/api/v1/datasources/"+sourceID, alice, nil)
 	restored, ok := after["data"].(map[string]any)
 	if code != http.StatusOK || !ok || restored["name"] != "restored-orders" {
