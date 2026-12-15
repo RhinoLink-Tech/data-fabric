@@ -650,6 +650,8 @@ jobs:
 
       - name: Run WorkBuddy onboarding UI regression tests
         run: |
+          cmp internal/workbuddy/onboardingruntime/ui/index.html integrations/workbuddy/onboarding-ui/index.html
+          cmp internal/workbuddy/onboardingruntime/ui/onboarding.css integrations/workbuddy/onboarding-ui/onboarding.css
           cmp internal/workbuddy/onboardingruntime/ui/onboarding.js integrations/workbuddy/onboarding-ui/onboarding.js
           node integrations/workbuddy/onboarding-ui/onboarding.test.cjs
           node integrations/workbuddy/onboarding-ui/update.test.cjs

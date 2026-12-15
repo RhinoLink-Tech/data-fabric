@@ -148,12 +148,7 @@ Server(("0.0.0.0",1025),Handler).serve_forever()
   if theme_path:realm.update(loginTheme='data-fabric',emailTheme='data-fabric')
   r=session.post(base+'/admin/realms',json=realm,headers=headers,timeout=10)
   if r.status_code!=201:raise RuntimeError('realm setup '+str(r.status_code))
-  if theme_path:
-   # This is a newly created disposable realm, never an existing deployment.
-   profileurl=base+'/admin/realms/df-selfservice-test/users/profile'
-   r=session.get(profileurl,headers=headers,timeout=10);r.raise_for_status();profile=r.json()
-   profile['attributes']=[a for a in profile['attributes'] if a.get('name') not in ('firstName','lastName')]
-   r=session.put(profileurl,json=profile,headers=headers,timeout=10);r.raise_for_status()
+
   client={'clientId':'trial-client','enabled':True,'publicClient':True,'standardFlowEnabled':True,'redirectUris':['http://127.0.0.1/callback'],'attributes':{'pkce.code.challenge.method':'S256'}}
   r=session.post(base+'/admin/realms/df-selfservice-test/clients',json=client,headers=headers,timeout=10)
   if r.status_code!=201:raise RuntimeError('client setup '+str(r.status_code))
@@ -187,9 +182,11 @@ Server(("0.0.0.0",1025),Handler).serve_forever()
    snippets=re.findall(r'<(?:h1|p|title)[^>]*>(.*?)</(?:h1|p|title)>',r.text,re.S|re.I)
    print('Registration error text:',[re.sub(r'<[^>]+>',' ',x).strip()[:160] for x in snippets][:5])
    raise RuntimeError('registration page '+str(r.status_code))
+  if theme_path and not all(('name="'+field+'"') in r.text for field in ('firstName','lastName')):
+   raise RuntimeError('themed registration must render configured user-profile fields')
   p=Parser();p.feed(r.text);action=p.forms.get('kc-register-form')
   if not action:raise RuntimeError('registration form missing')
-  r=browser.post(bridge_join(base,action,proxyhost,proxyaddr),data={**({} if theme_path else {'firstName':'Trial','lastName':'User'}),'email':'trial@example.invalid','username':'trial-user','password':'TestingPassword123!','password-confirm':'TestingPassword123!'},timeout=15)
+  r=browser.post(bridge_join(base,action,proxyhost,proxyaddr),data={'firstName':'Trial','lastName':'User','email':'trial@example.invalid','username':'trial-user','password':'TestingPassword123!','password-confirm':'TestingPassword123!'},timeout=15)
   if r.status_code!=200:raise RuntimeError('registration response '+str(r.status_code))
   for _ in range(25):
    if (spool/'message.eml').is_file():break
@@ -229,6 +226,38 @@ Server(("0.0.0.0",1025),Handler).serve_forever()
   token=session.post(base+'/realms/df-selfservice-test/protocol/openid-connect/token',data={'grant_type':'authorization_code','client_id':'trial-client','code':values['code'][0],'redirect_uri':'http://127.0.0.1/callback','code_verifier':verifier},timeout=15)
   if token.status_code!=200:raise RuntimeError('verified token exchange '+str(token.status_code))
   tokenfile=spool/'token.txt';tokenfile.write_text(token.json()['access_token']);tokenfile.chmod(0o600)
+  if theme_path:
+   # Exercise email-as-username in a separate, disposable realm with its
+   # default required user profile intact.
+   emailrealm={'realm':'df-email-profile-test','enabled':True,'registrationAllowed':True,
+               'registrationEmailAsUsername':True,'verifyEmail':False,'sslRequired':'none',
+               'loginTheme':'data-fabric'}
+   r=session.post(base+'/admin/realms',json=emailrealm,headers=headers,timeout=10)
+   if r.status_code!=201:raise RuntimeError('email-as-username realm setup')
+   r=session.post(base+'/admin/realms/df-email-profile-test/clients',json=client,headers=headers,timeout=10)
+   if r.status_code!=201:raise RuntimeError('email-as-username client setup')
+   emailbrowser=http_session(primaryhost)
+   emailauth=base+'/realms/df-email-profile-test/protocol/openid-connect/auth'
+   page=emailbrowser.get(emailauth,params=params,timeout=15)
+   f=Parser();f.feed(page.text)
+   reglinks=[x for x in f.links if '/registration' in urllib.parse.urlsplit(x).path]
+   if not reglinks:raise RuntimeError('email-as-username registration link missing')
+   page=emailbrowser.get(bridge_join(base,reglinks[0],proxyhost,proxyaddr),timeout=15)
+   f=Parser();f.feed(page.text);form=f.forms.get('kc-register-form')
+   if not form or 'name="email"' not in page.text or 'name="password"' not in page.text:
+    raise RuntimeError('email-as-username form fields missing')
+   if 'name="username"' in page.text:raise RuntimeError('unexpected separate username field')
+   response=emailbrowser.post(bridge_join(base,form,proxyhost,proxyaddr),data={
+       'email':'email-mode@example.invalid','firstName':'Email','lastName':'User',
+       'password':'EmailPassword123!','password-confirm':'EmailPassword123!'},
+       timeout=15,allow_redirects=False)
+   if response.status_code not in (302,303):raise RuntimeError('email-as-username registration failed')
+   r=session.get(base+'/admin/realms/df-email-profile-test/users',headers=headers,
+                 params={'email':'email-mode@example.invalid','exact':'true'},timeout=10)
+   r.raise_for_status()
+   if len(r.json())!=1 or r.json()[0].get('username')!='email-mode@example.invalid':
+    raise RuntimeError('email-as-username user not persisted')
+   print('PASS: themed email-as-username registration preserves configured profile fields')
   # Exercise the password reset mail and form against the isolated SMTP server.
   (spool/'message.eml').unlink()
   resetbrowser=http_session(primaryhost)
@@ -400,7 +429,7 @@ Server(("0.0.0.0",1025),Handler).serve_forever()
   f=Parser();f.feed(response.text)
   if response.status_code!=200 or not f.forms.get('kc-register-form'):raise RuntimeError('fresh signup form unavailable')
   (spool/'message.eml').unlink(missing_ok=True)
-  response=switch.post(urllib.parse.urljoin(actualbase,f.forms['kc-register-form']),data={**({} if theme_path else {'firstName':'Third','lastName':'User'}),'email':'third@example.invalid','username':'third-user','password':'ThirdPassword123!','password-confirm':'ThirdPassword123!'},timeout=15)
+  response=switch.post(urllib.parse.urljoin(actualbase,f.forms['kc-register-form']),data={'firstName':'Third','lastName':'User','email':'third@example.invalid','username':'third-user','password':'ThirdPassword123!','password-confirm':'ThirdPassword123!'},timeout=15)
   if response.status_code!=200 or 'already authenticated as different user' in response.text.lower():raise RuntimeError('fresh signup conflicted with previous user')
   for _ in range(25):
    if (spool/'message.eml').is_file():break

@@ -1,3 +1,104 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>连接数据源 - Data Fabric</title><link rel="stylesheet" href="/onboarding/assets/onboarding.css"><script defer src="/onboarding/assets/onboarding.js"></script></head>
-<body><main><header><p>DATA FABRIC</p><h1>连接数据源</h1><p>在当前页面安全填写连接信息，完成后返回 WorkBuddy 查询和管理。</p></header><section id="loading" role="status">正在检查登录状态…</section><section id="error" role="alert" hidden></section><a id="login" hidden>登录 Data Fabric</a><section id="success" role="status" hidden></section><form id="form" hidden novalidate><small id="update-tls-note" hidden>更新时默认保留现有 TLS 设置；如要调整，请明确选择。为保护已加密连接，本向导不允许改为明文。</small><label>数据源名称<input name="name" required maxlength="255" autocomplete="off" placeholder="例如：业务订单库"></label><label>数据源类型<select name="type" required><option value="">请选择数据源类型</option></select></label><small id="tidb-note" hidden>TiDB 必须使用仅有目标表 SELECT 权限的数据库账号。ClickHouse 除目标表 SELECT 外，如需列出或描述表，还需由管理员仅授予 system.tables 和 system.columns 必要字段的 SELECT。向导不会验证账号的全部权限，请先由数据库管理员确认；连接必须使用 TLS。</small><label>主机或端点<input name="host" autocomplete="off" placeholder="例如：db.example.com"></label><small>不要在主机或地址中填写用户名、密码、查询参数或片段。密码请填写在专用输入框中。</small><label>端口<input name="port" type="number" inputmode="numeric" min="1" max="65535"></label><label>数据库 / 路径<input name="database" autocomplete="off"></label><label>Schema<input name="schema" autocomplete="off"></label><label>用户名<input name="username" autocomplete="off"></label><label>密码或凭据<input name="password" type="password" autocomplete="new-password" spellcheck="false"></label><label><input name="ssl" type="checkbox"> 使用 TLS 并验证服务器证书</label><label>证书信任<select name="tlsCA"><option value="system">系统信任的 CA</option><option value="custom">管理员配置的 CA</option></select></label><small>用户名与数据库名限字母、数字及 . _ ~ -；密码可包含符号和中文。服务会固定允许的 IP，并使用原主机名验证证书。</small><div id="result" role="status" aria-live="polite"></div><div class="actions"><button id="test" type="button">测试连接</button><button id="save" type="submit">保存数据源</button></div><small>连接信息直接提交到你的 Data Fabric 服务，不需要在聊天中发送密码。</small></form></main></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>连接数据源 - Data Fabric</title>
+  <link rel="stylesheet" href="/onboarding/assets/onboarding.css">
+  <script defer src="/onboarding/assets/onboarding.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Data Fabric</span></div>
+      <span class="topbar-label">数据源接入</span>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page-heading">
+      <div>
+        <span class="eyebrow">DATA CONNECTION</span>
+        <h1>连接数据源</h1>
+        <p>填写连接信息，测试成功后即可保存并返回客户端。</p>
+      </div>
+      <span class="page-badge"><span aria-hidden="true">●</span> 连接配置</span>
+    </div>
+
+    <div class="workspace">
+      <section class="card" aria-labelledby="form-title">
+        <div class="card-heading">
+          <div><h2 id="form-title">连接配置</h2><p>请根据数据源的实际配置填写以下信息。</p></div>
+        </div>
+
+        <section id="loading" class="notice notice-info" role="status">正在检查登录状态…</section>
+        <section id="error" class="notice notice-error" role="alert" hidden></section>
+        <a id="login" class="login-link" hidden>登录 Data Fabric</a>
+        <section id="success" class="notice notice-success" role="status" hidden></section>
+
+        <form id="form" hidden novalidate>
+          <small id="update-tls-note" class="notice notice-info" hidden>更新时默认保留现有 TLS 设置；如要调整，请明确选择。为保护已加密连接，本向导不允许改为明文。</small>
+
+          <section class="form-section" aria-labelledby="basic-title">
+            <div class="section-heading"><span class="section-number">01</span><div><h3 id="basic-title">基本信息</h3><p>为连接设置一个容易识别的名称。</p></div></div>
+            <div class="field-grid">
+              <label>数据源类型 <span class="required" aria-hidden="true">*</span><select name="type" required><option value="">请选择数据源类型</option></select></label>
+              <label>数据源名称 <span class="required" aria-hidden="true">*</span><input name="name" required maxlength="255" autocomplete="off" placeholder="例如：业务订单库"></label>
+            </div>
+            <small id="tidb-note" class="notice notice-info" hidden>TiDB 必须使用仅有目标表 SELECT 权限的数据库账号。ClickHouse 除目标表 SELECT 外，如需列出或描述表，还需由管理员仅授予 system.tables 和 system.columns 必要字段的 SELECT。向导不会验证账号的全部权限，请先由数据库管理员确认；连接必须使用 TLS。</small>
+          </section>
+
+          <section class="form-section" aria-labelledby="connection-title">
+            <div class="section-heading"><span class="section-number">02</span><div><h3 id="connection-title">连接信息</h3><p>填写数据库管理员提供的地址和数据库信息。</p></div></div>
+            <div class="field-grid address-grid">
+              <label>主机或端点<input name="host" autocomplete="off" placeholder="例如：db.example.com"></label>
+              <label>端口<input name="port" type="number" inputmode="numeric" min="1" max="65535" placeholder="例如：5432"></label>
+            </div>
+            <small class="field-hint">请勿在主机或地址中填写用户名、密码、查询参数或片段。</small>
+            <div class="field-grid">
+              <label>数据库 / 路径<input name="database" autocomplete="off" placeholder="填写数据库或路径"></label>
+              <label>Schema <span class="optional">（选填）</span><input name="schema" autocomplete="off" placeholder="填写 Schema"></label>
+            </div>
+          </section>
+
+          <section class="form-section" aria-labelledby="credential-title">
+            <div class="section-heading"><span class="section-number">03</span><div><h3 id="credential-title">访问凭据</h3><p>请使用已获授权的数据源账号。</p></div></div>
+            <div class="field-grid">
+              <label>用户名<input name="username" autocomplete="off" placeholder="填写用户名"></label>
+              <label>密码或凭据<input name="password" type="password" autocomplete="new-password" spellcheck="false" placeholder="填写密码或凭据"></label>
+            </div>
+            <small class="field-hint">请按数据源的账号和数据库命名规则填写；密码可包含符号和中文。</small>
+          </section>
+
+          <section class="form-section security-section" aria-labelledby="security-title">
+            <div class="section-heading"><span class="section-number">04</span><div><h3 id="security-title">连接安全</h3><p>根据数据源配置选择连接和证书设置。</p></div></div>
+            <label class="check"><input name="ssl" type="checkbox"><span>使用 TLS 并验证服务器证书</span></label>
+            <label class="ca-label">证书信任<select name="tlsCA"><option value="system">系统信任的 CA</option><option value="custom">管理员配置的 CA</option></select></label>
+            <small class="field-hint">服务会固定允许的 IP，并使用原主机名验证证书。</small>
+          </section>
+
+          <div id="result" class="result" role="status" aria-live="polite"></div>
+          <div class="form-footer">
+            <span>请先测试连接，再保存数据源。</span>
+            <div class="actions"><button id="test" type="button">测试连接</button><button id="save" type="submit">保存数据源</button></div>
+          </div>
+        </form>
+      </section>
+
+      <aside class="guide" aria-labelledby="guide-title">
+        <div class="guide-icon" aria-hidden="true">↗</div>
+        <h2 id="guide-title">开始连接</h2>
+        <p class="guide-intro">几步完成配置，让数据源准备就绪。</p>
+        <ol>
+          <li><span>1</span><div><strong>准备连接信息</strong><p>确认地址、数据库和授权账号。</p></div></li>
+          <li><span>2</span><div><strong>测试并保存</strong><p>检查连接配置，确认后保存。</p></div></li>
+          <li><span>3</span><div><strong>返回客户端</strong><p>继续查询和管理数据源。</p></div></li>
+        </ol>
+        <div class="guide-note"><strong>妥善保管凭据</strong><p>连接信息直接提交到你的 Data Fabric 服务，不需要在聊天中发送密码。</p></div>
+      </aside>
+    </div>
+    <footer class="page-footer">Data Fabric · 让数据连接更简单</footer>
+  </main>
+</body>
+</html>
