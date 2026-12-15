@@ -1,12 +1,16 @@
 # Gateway Delivery Plan
 
-**Reviewed: 2026-11-12**
+**Historical planning record; originally reviewed: 2026-11-12**
 
-This plan connects the [roadmap](../roadmap.md)'s delivered M0–M3 foundation with the active M4–M7 open-source adoption and product value program in [#439](https://github.com/RhinoLink-Tech/data-fabric/issues/439). The 2026-11-07 issue revision supersedes the standalone-first sequence merged in [PR #453](https://github.com/RhinoLink-Tech/data-fabric/pull/453). Dated engineering evidence retains its recorded scope; real-model, actual adoption and commercial evidence require separate observed outcomes.
+For current delivery and issue status, use the [roadmap](../roadmap.md). The program table and execution sequence below preserve earlier planning with some later references; their wording about open gates is historical, not a current work queue.
+
+This historical plan connects the [roadmap](../roadmap.md)'s delivered M0–M3 foundation with the then-active M4–M7 open-source adoption and product value program in [#439](https://github.com/RhinoLink-Tech/data-fabric/issues/439). The 2026-11-07 issue revision supersedes the standalone-first sequence merged in [PR #453](https://github.com/RhinoLink-Tech/data-fabric/pull/453). Dated engineering evidence retains its recorded scope; real-model, actual adoption and commercial evidence require separate observed outcomes.
 
 ## Productization program
 
-**Status: v2.1.0-preview.1 is published; independent first-use, real-model, external-adoption, and commercial evidence remains open. This plan establishes no customer-value claim.**
+**Current status (2026-12-15):** [v2.1.0](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.1.0) is the formal release. Independent first-use [#446](https://github.com/RhinoLink-Tech/data-fabric/issues/446), the bounded model gate [#456](https://github.com/RhinoLink-Tech/data-fabric/issues/456), and external-team adoption [#458](https://github.com/RhinoLink-Tech/data-fabric/issues/458) were accepted for their recorded scopes. The commercial decision [#459](https://github.com/RhinoLink-Tech/data-fabric/issues/459) was change/defer, not a sale or paid-offer claim; the parent [#439](https://github.com/RhinoLink-Tech/data-fabric/issues/439) is closed. The [roadmap](../roadmap.md) tracks remaining conditional work.
+
+**Historical status:** v2.1.0-preview.1 was published; independent first-use, real-model, external-adoption, and commercial evidence remained open. The following tables and execution sequence preserve that earlier plan.
 
 Make the gateway independently adoptable, useful and supportable. Select a first adopter, repeatable task and support promise; ship one usable current profile; verify correct complete tasks; measure reuse and operating effort; and decide whether teams continue using it and accept a repeatable paid offer. Simple installation, easy first use, fast deployment and bounded resource use support those outcomes.
 
@@ -26,6 +30,8 @@ The [2026-11-01 footprint report](../performance/deployment-footprint.md) record
 One application container and a persistent volume remain a historical design hypothesis. No new profile is advertised before it is implemented and verified. Business sources remain external. Initialization must preserve operator-managed secrets and never add a permanent default account or authentication bypass.
 
 ### Work, priorities and delivery gates
+
+The following table records historical planning status; current status is in the [roadmap](../roadmap.md).
 
 Milestones group outcomes rather than a serial implementation queue. `ready` allows scoped preparation/implementation; final execution or publication may still require the relevant interface or evidence below. `blocked` identifies an upstream decision/contract, while `needs-evidence` is an untriggered implementation hypothesis. Partial measurements do not require closing every related issue first. Native blocked-by relationships track whole-issue prerequisites; each issue body is authoritative for its exact acceptance.
 
@@ -52,6 +58,8 @@ Milestones group outcomes rather than a serial implementation queue. `ready` all
 | M6 | P2 [#450](https://github.com/RhinoLink-Tech/data-fabric/issues/450): optional exact totals | Wait for relevant #441 count-cost evidence and #455 unknown-total/completion contract. Preserve v1 defaults and compare source work/first/full-result latency. |
 
 ### First execution window and release flow
+
+The following sequence is historical; its open-gate wording does not describe the current release.
 
 1. The #454 profile definition, #440 documentation path, and #445 setup/identity work are complete. Recruit participants and prepare actual evaluation under #458; the profile definition alone does not validate user fit.
 2. v2.1.0-preview.1 was published on 2026-11-11. Its public image digest is `sha256:7d47073fe806879968ed3c66f9d3b2b7b7a2020f419738c2cbb1b89d58f1ebbf`, and anonymous clean-runner REST/MCP and two-replica acceptance passed. Release tracking #442 closed on 2026-12-02; #446 remains open for independent operators and #458 for external-team adoption.
