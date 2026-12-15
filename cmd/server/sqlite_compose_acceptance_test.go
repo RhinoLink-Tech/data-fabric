@@ -23,15 +23,6 @@ import (
 	protocol "github.com/mark3labs/mcp-go/mcp"
 )
 
-func composePort(t *testing.T) string {
-	t.Helper()
-	_, port, err := net.SplitHostPort(freeSQLiteRuntimeAddress(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return port
-}
-
 func composeTokenSecret(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -181,10 +172,11 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 	if output, err := init.CombinedOutput(); err != nil {
 		t.Fatalf("profile init: %s", output)
 	}
-	apiPort, mcpPort := composePort(t), composePort(t)
 	envFile := filepath.Join(dir, ".env")
 	composeFile := filepath.Join(root, "deploy/sqlite/compose.yml")
-	env := append(os.Environ(), "DATA_FABRIC_SQLITE_IMAGE="+image, "DATA_FABRIC_SQLITE_TLS_DIR="+filepath.Join(dir, "tls"), "API_PORT="+apiPort, "MCP_HTTPS_PORT="+mcpPort)
+	// Let Docker reserve distinct host ports atomically. Selecting free ports
+	// and closing their listeners before Compose starts can race another bind.
+	env := append(os.Environ(), "DATA_FABRIC_SQLITE_IMAGE="+image, "DATA_FABRIC_SQLITE_TLS_DIR="+filepath.Join(dir, "tls"), "API_PORT=0", "MCP_HTTPS_PORT=0")
 	run := func(path string, args ...string) {
 		t.Helper()
 		base := []string{"compose", "--project-name", project, "--env-file", envFile, "--file", composeFile}
@@ -193,6 +185,24 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("compose %s failed: %s", args[0], output)
 		}
+	}
+	publishedPorts := func(path string) (string, string) {
+		t.Helper()
+		get := func(service, target string) string {
+			t.Helper()
+			cmd := exec.Command("docker", "compose", "--project-name", project, "--env-file", envFile, "--file", composeFile, "port", service, target)
+			cmd.Env = append(env, "DATA_FABRIC_SQLITE_PATH="+path)
+			output, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("read %s published port: %v", service, err)
+			}
+			host, port, err := net.SplitHostPort(strings.TrimSpace(string(output)))
+			if err != nil || host != "127.0.0.1" || port == "" || port == "0" {
+				t.Fatalf("invalid %s loopback port: %q", service, output)
+			}
+			return port
+		}
+		return get("api", "8080"), get("mcp", "8081")
 	}
 	metadataPath := "/var/lib/data-fabric/metadata.sqlite"
 	t.Cleanup(func() {
@@ -204,6 +214,7 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 	readyStart := time.Now()
 	run(metadataPath, "up", "--detach", "--wait", "--wait-timeout", "120")
 	t.Logf("SQLITE_COMPOSE_READY_MS=%d", time.Since(readyStart).Milliseconds())
+	apiPort, mcpPort := publishedPorts(metadataPath)
 	sqliteComposeResources(t, "ready", project, envFile, composeFile, env)
 	manager := security.NewJWTManager(composeTokenSecret(t, envFile), time.Hour)
 	alice, err := manager.GenerateToken("alice", "team-a", "alice", []string{"user"})
@@ -297,6 +308,9 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 	snapshot(true, "restore", snapshotPath, "--output-name", "restored.sqlite")
 	snapshot(false, "restore", snapshotPath, "--output-name", "restored.sqlite")
 	run("/var/lib/data-fabric/restored.sqlite", "up", "--detach", "--wait", "--wait-timeout", "120")
+	apiPort, mcpPort = publishedPorts("/var/lib/data-fabric/restored.sqlite")
+	api = "http://127.0.0.1:" + apiPort
+	mcpURL = "https://localhost:" + mcpPort + "/mcp"
 	code, after := sqliteREST(t, "GET", api+"/api/v1/datasources/"+sourceID, alice, nil)
 	if code != 200 || after["data"] == nil {
 		t.Fatal("source not restored in Compose profile")
@@ -321,6 +335,8 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 	run("/var/lib/data-fabric/restored.sqlite", "down")
 	snapshotForPath("/var/lib/data-fabric/restored.sqlite", true, "restore", roundtrip, "--output-name", "roundtrip.sqlite")
 	run("/var/lib/data-fabric/roundtrip.sqlite", "up", "--detach", "--wait", "--wait-timeout", "120")
+	apiPort, _ = publishedPorts("/var/lib/data-fabric/roundtrip.sqlite")
+	api = "http://127.0.0.1:" + apiPort
 	code, after = sqliteREST(t, "GET", api+"/api/v1/datasources/"+sourceID, alice, nil)
 	restored, ok := after["data"].(map[string]any)
 	if code != http.StatusOK || !ok || restored["name"] != "restored-orders" {
