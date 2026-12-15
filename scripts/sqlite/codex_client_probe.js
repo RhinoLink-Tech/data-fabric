@@ -49,16 +49,23 @@ readline.createInterface({ input: child.stdout }).on('line', (line) => {
   let message;
   try { message = JSON.parse(line); } catch { return; }
   if (message.id === undefined || !pending.has(message.id)) return;
-  const { resolve, reject } = pending.get(message.id);
+  const { method, resolve, reject } = pending.get(message.id);
   pending.delete(message.id);
-  if (message.error) reject(new Error('Codex request failed'));
-  else resolve(message.result);
+  if (message.error) {
+    const detail = String(message.error.message || 'unknown error')
+      .split(token).join('[redacted]')
+      .replace(/Bearer\s+[^\s]+/gi, 'Bearer [redacted]')
+      .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted JWT]')
+      .replace(/\b[A-Za-z0-9_-]{24,}\b/g, '[redacted]')
+      .slice(0, 500);
+    reject(new Error(`Codex ${method} failed: ${detail}`));
+  } else resolve(message.result);
 });
 
 function request(method, params) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    pending.set(id, { method, resolve, reject });
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
   });
 }
