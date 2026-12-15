@@ -161,11 +161,18 @@ jobs:
           docker build --build-arg DATA_FABRIC_SOURCE_REVISION="$GITHUB_SHA" --build-arg DATA_FABRIC_BUILD_TAGS=datafabric_core -t data-fabric:core-ci .
       - name: Record Codex client and SQLite image identities
         run: |
+          set -euo pipefail
+          . /etc/os-release
+          codex_version="$("$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" --version)"
+          test "$codex_version" = 'codex-cli 0.177.4'
           {
             echo "source: $GITHUB_SHA"
-            uname -sm
+            printf 'OS: %s %s\n' "$ID" "$VERSION_ID"
+            uname -rsm
             node --version
-            "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" --version
+            echo "$codex_version"
+            docker version --format '{{.Server.Version}}'
+            docker compose version --short
             docker image inspect data-fabric:sqlite-ci --format '{{.Id}} {{.Size}} bytes'
           } | tee "$RUNNER_TEMP/sqlite-codex-client.txt"
       - name: Verify default non-root user and named volume
