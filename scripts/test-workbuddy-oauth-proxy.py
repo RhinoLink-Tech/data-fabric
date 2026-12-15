@@ -5,6 +5,7 @@ No deployed service or credential is used. The upstream is a stub: these tests
 verify proxy routing, while Go tests cover the actual discovery implementation.
 """
 import http.client
+import json
 import pathlib
 import subprocess
 import tempfile
@@ -54,11 +55,20 @@ class ProxyContract(unittest.TestCase):
    run("docker", "network", "create", NETWORK)
    run("docker", "run", "-d", "--name", BACKEND, "--network", NETWORK, "--network-alias", "gateway", "python:3.12-slim", "python3", "-c", STUB)
    run("docker", "run", "-d", "--name", PROXY, "--network", NETWORK, "-p", "127.0.0.1::8080", "-v", str(work) + ":/work:ro", "-v", str(work / "nginx.conf") + ":/etc/nginx/nginx.conf:ro", "nginx:1.27-alpine")
-   cls.port = int(run("docker", "port", PROXY, "8080/tcp").stdout.strip().rsplit(":", 1)[1])
+   published = int(run("docker", "port", PROXY, "8080/tcp").stdout.strip().rsplit(":", 1)[1])
+   networks = json.loads(run("docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", PROXY).stdout)
+   bridge = networks.get(NETWORK, {}).get("IPAddress", "")
+   candidates = [("127.0.0.1", published)]
+   if bridge: candidates.append((bridge, 8080))
    for attempt in range(30):
-    try:
-     cls.request("/mcp"); break
-    except (ConnectionError, OSError): time.sleep(.1)
+    for cls.host, cls.port in candidates:
+     try:
+      cls.request("/mcp"); break
+     except (ConnectionError, OSError): continue
+    else:
+     time.sleep(.1)
+     continue
+    break
    else: raise RuntimeError("proxy did not become reachable")
   except Exception:
    cls.cleanup(); raise
@@ -74,7 +84,7 @@ class ProxyContract(unittest.TestCase):
 
  @classmethod
  def request(cls, path, headers=None):
-  conn = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=4)
+  conn = http.client.HTTPConnection(cls.host, cls.port, timeout=4)
   try:
    conn.request("GET", path, headers={"Host": HOST, **(headers or {})})
    response = conn.getresponse(); body = response.read().decode()
@@ -90,6 +100,21 @@ class ProxyContract(unittest.TestCase):
   for path in ("/.well-known/oauth-protected-resource/other", "/api/v1/datasources", "/internal/replica", "/health"):
    self.assertEqual(self.request(path, {"X-Test-Enabled": "yes"})[0], 404, path)
 
+ def test_registration_entry_pages_preserve_actions(self):
+  status, headers, body = self.request("/register")
+  self.assertEqual(status, 200)
+  self.assertEqual(headers.get("Cache-Control"), "no-store")
+  self.assertIn("/identity/realms/data-fabric/protocol/openid-connect/logout?", body)
+  self.assertIn("post_logout_redirect_uri=https%3A%2F%2Ffabric.example%2Fregister%2Fstart", body)
+  self.assertIn('href="/account"', body)
+  status, headers, body = self.request("/account/switch")
+  self.assertEqual(status, 200)
+  self.assertEqual(headers.get("Cache-Control"), "no-store")
+  self.assertIn("post_logout_redirect_uri=https%3A%2F%2Ffabric.example%2Faccount%2Fstart", body)
+  status, headers, body = self.request("/signup/complete")
+  self.assertEqual(status, 200)
+  self.assertEqual(headers.get("Cache-Control"), "no-store")
+  self.assertIn("WorkBuddy", body)
  def test_mcp_auth_and_host_policy_preserved(self):
   status, headers, _ = self.request("/mcp", {"X-Test-Enabled": "yes"})
   self.assertEqual(status, 401)

@@ -1,260 +1,178 @@
-/* Data Fabric identity theme — warm minimal style (#618).
- * Cream canvas, white card, terracotta accent, serif headline.
- * One file styles every base login page: overridden pages (login, register)
- * and the ones that fall through to base templates (reset credentials,
- * required action, error pages) all use the same df-* classes. */
-
+/* Data Fabric identity theme. The split layout and restrained blue palette
+ * echo the Semovix product family while keeping Keycloak's existing forms. */
 :root {
-  --df-bg: #f0eee6;
+  color-scheme: light;
+  --df-bg: #f5f8fd;
   --df-card: #ffffff;
-  --df-line: #e0dcd0;
-  --df-input-line: #d8d4c8;
-  --df-text: #1f1d1a;
-  --df-sub: #6b6862;
-  --df-accent: #c96442;
-  --df-accent-dark: #b55335;
-  --df-danger: #a03a22;
+  --df-line: #e1e9f3;
+  --df-input-line: #d9e3f0;
+  --df-text: #142541;
+  --df-sub: #74839a;
+  --df-accent: #2563eb;
+  --df-accent-dark: #1d4ed8;
+  --df-danger: #b3424c;
 }
-
 * { box-sizing: border-box; }
-
 html, body { margin: 0; padding: 0; }
-
 body {
   background: var(--df-bg);
   color: var(--df-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-family: "Alibaba PuHuiTi", "HarmonyOS Sans SC", "PingFang SC",
+    "Microsoft YaHei", system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Layout: brand row above a centered card. */
+/* Keycloak's base template owns the page structure. */
 .df-login {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(390px, 40%);
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 32px 16px;
+  background: #fff;
 }
-
-.df-header { margin-bottom: 20px; }
-
+.df-header {
+  position: relative;
+  min-width: 0;
+  min-height: 100vh;
+  padding: 49px clamp(36px, 6vw, 100px);
+  overflow: hidden;
+  border-right: 1px solid #e7edf6;
+  background:
+    linear-gradient(to bottom, rgba(247,250,255,.98) 0%, rgba(247,250,255,.9) 36%, rgba(247,250,255,0) 62%),
+    radial-gradient(circle at 50% 73%, #4b83ec 0 9px, #fff 10px 17px, transparent 18px),
+    radial-gradient(circle at 30% 68%, #fff 0 6px, #94b8ef 7px 9px, transparent 10px),
+    radial-gradient(circle at 71% 78%, #fff 0 6px, #94b8ef 7px 9px, transparent 10px),
+    radial-gradient(ellipse 44% 25% at 50% 73%, rgba(139, 187, 255, .20), transparent 76%),
+    repeating-radial-gradient(ellipse 30% 16% at 50% 73%, transparent 0 35px, rgba(82, 138, 219, .16) 36px 37px, transparent 38px 66px),
+    radial-gradient(ellipse 85% 70% at 36% 64%, #e7f1ff 0%, #f3f8ff 58%, #f7faff 100%);
+}
 .df-header-wrapper {
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: 0.2px;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: #173252;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -.03em;
 }
-
 .df-header-wrapper::before {
-  content: "\25C6"; /* diamond mark */
-  color: var(--df-accent);
-  font-size: 13px;
-  margin-right: 8px;
-  vertical-align: 1px;
+  content: "";
+  width: 25px;
+  height: 25px;
+  flex: 0 0 25px;
+  border: 7px solid #2563eb;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px #fff;
 }
-
+.df-header::before {
+  content: "让数据连接更简单\A让业务洞察更快速";
+  position: absolute;
+  top: clamp(170px, 25vh, 260px);
+  left: clamp(36px, 6vw, 100px);
+  right: 32px;
+  color: #142541;
+  font-size: clamp(27px, 2.45vw, 42px);
+  font-weight: 780;
+  line-height: 1.48;
+  letter-spacing: -.035em;
+  white-space: pre-line;
+}
+.df-header::after {
+  content: "连接已有数据，按需查询，让应用更轻松地获取信息。";
+  position: absolute;
+  top: clamp(288px, 41vh, 425px);
+  left: clamp(36px, 6vw, 100px);
+  right: 40px;
+  color: #7386a0;
+  font-size: 15px;
+  line-height: 1.8;
+}
 .df-card {
-  width: 100%;
-  max-width: 400px;
+  align-self: center;
+  width: min(100%, 450px);
+  min-width: 0;
+  margin: 0 auto;
+  padding: 54px 38px;
   background: var(--df-card);
-  border: 1px solid var(--df-line);
-  border-radius: 14px;
-  box-shadow: 0 8px 30px rgba(31, 29, 26, 0.06);
-  padding: 30px 30px 26px;
 }
-
-.df-card-header { margin-bottom: 18px; }
-
-h1#kc-page-title {
-  margin: 0;
-  font-family: Georgia, "Times New Roman", ui-serif, serif;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
+.df-card-header { margin-bottom: 30px; }
+h1#kc-page-title { margin: 0; font-size: 30px; font-weight: 780; line-height: 1.3; letter-spacing: -.035em; }
+.df-heading-subtitle { display: block; margin-top: 9px; color: var(--df-sub); font-size: 14px; font-weight: 400; letter-spacing: 0; line-height: 1.6; }
 .subtitle { font-size: 12.5px; color: var(--df-sub); }
 
-/* Forms. */
-.df-group { margin-bottom: 16px; }
-
-.df-label {
-  display: block;
-  font-size: 13.5px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
+/* Forms and links. */
+.df-group { margin-bottom: 18px; }
+.df-label { display: inline-block; margin-bottom: 7px; color: #40516d; font-size: 13px; font-weight: 650; }
 .df-input {
-  width: 100%;
-  height: 42px;
-  padding: 0 12px;
-  border: 1px solid var(--df-input-line);
-  border-radius: 10px;
-  background: #fcfbf8;
-  color: var(--df-text);
-  font-size: 14.5px;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease,
-    background 0.15s ease;
-}
-
-.df-input:focus {
-  border-color: var(--df-accent);
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(201, 100, 66, 0.15);
-}
-
-.df-input[aria-invalid="true"] { border-color: var(--df-danger); }
-
-.df-input-error {
   display: block;
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--df-danger);
+  width: 100%;
+  height: 46px;
+  padding: 0 13px;
+  border: 1px solid var(--df-input-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--df-text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
 }
-
-.df-right { text-align: right; margin: -6px 0 14px; }
-
-/* Buttons. */
+.df-input::placeholder { color: #a1adbd; opacity: 1; }
+.df-input:focus { border-color: #4b82ef; box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
+.df-input[aria-invalid="true"] { border-color: var(--df-danger); }
+.df-input-error { display: block; margin-top: 6px; color: var(--df-danger); font-size: 12px; }
+.df-right { margin: -3px 0 16px; text-align: right; }
 .df-btn {
   display: inline-block;
-  border: 0;
-  border-radius: 10px;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 14.5px;
-  font-weight: 600;
   padding: 10px 18px;
-  transition: background 0.15s ease;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  transition: background .15s;
 }
-
-.df-btn-primary { background: var(--df-accent); color: #ffffff; }
+.df-btn-primary { background: var(--df-accent); color: #fff; }
 .df-btn-primary:hover { background: var(--df-accent-dark); }
-
-.df-btn-block {
-  display: block;
-  width: 100%;
-  height: 44px;
-  padding: 0 18px;
-  font-size: 15px;
-}
-
+.df-btn:disabled { cursor: wait; opacity: .65; }
+.df-btn-block { display: block; width: 100%; height: 46px; padding: 0 18px; }
 #kc-form-buttons { margin-bottom: 0; }
-
-/* Links and helper text. */
 a { color: var(--df-accent); font-weight: 500; text-decoration: none; }
 a:hover { color: var(--df-accent-dark); text-decoration: underline; }
+a:focus-visible, button:focus-visible, input[type="submit"]:focus-visible { outline: 3px solid rgba(37, 99, 235, .35); outline-offset: 2px; }
+.df-info, #kc-registration-container, #kc-registration { margin-top: 20px; color: var(--df-sub); font-size: 13px; text-align: center; }
 
-/* Social / external identity providers (restored from base login.ftl). */
-.df-social { margin-top: 20px; }
-
-.df-social hr {
-  border: 0;
-  border-top: 1px solid var(--df-line);
-  margin: 0 0 14px;
-}
-
-.df-social h2 {
-  margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--df-sub);
-  text-align: center;
-}
-
-.df-social-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.df-social-btn {
-  display: block;
-  width: 100%;
-  padding: 10px 14px;
-  border: 1px solid var(--df-input-line);
-  border-radius: 10px;
-  background: #fcfbf8;
-  color: var(--df-text);
-  font-weight: 600;
-  text-align: center;
-}
-
-.df-social-btn:hover {
-  border-color: var(--df-accent);
-  background: #ffffff;
-  text-decoration: none;
-}
-
-.df-social-btn-disabled { opacity: 0.5; pointer-events: none; }
-
+/* Configured external identity providers remain available. */
+.df-social { margin-top: 24px; }
+.df-social hr { margin: 0 0 14px; border: 0; border-top: 1px solid var(--df-line); }
+.df-social h2 { margin: 0 0 10px; color: var(--df-sub); font-size: 13px; font-weight: 600; text-align: center; }
+.df-social-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.df-social-btn { display: block; width: 100%; padding: 10px 14px; border: 1px solid var(--df-input-line); border-radius: 8px; background: #fff; color: var(--df-text); font-weight: 600; text-align: center; }
+.df-social-btn:hover { border-color: #adc6f4; background: #f7faff; text-decoration: none; }
+.df-social-btn-disabled { opacity: .5; pointer-events: none; }
 .df-social-name { font-size: 14px; }
 
-.df-info,
-#kc-registration-container {
-  margin-top: 16px;
-  text-align: center;
-  font-size: 14px;
-  color: var(--df-sub);
-}
-
-#kc-registration {
-  margin-top: 16px;
-  text-align: center;
-  font-size: 14px;
-  color: var(--df-sub);
-}
-
-/* Messages / alerts. */
-.df-alert {
-  border-radius: 10px;
-  padding: 10px 14px;
-  margin-bottom: 16px;
-  font-size: 13.5px;
-}
-
+/* Error, recovery, and other pages inherited from the base theme. */
+.df-alert { margin-bottom: 18px; padding: 10px 13px; border-radius: 8px; font-size: 13px; }
 .df-alert-text { display: block; }
-
-.df-alert.alert-error,
-.df-alert.alert-danger {
-  background: #fbede9;
-  border: 1px solid #eac8bc;
-  color: #8a3b22;
-}
-
-.df-alert.alert-success {
-  background: #edf3ea;
-  border: 1px solid #cfe0c8;
-  color: #3f6334;
-}
-
-.df-alert.alert-warning {
-  background: #fbf3e4;
-  border: 1px solid #ecd9b4;
-  color: #7a5a1e;
-}
-
-.df-alert.alert-info {
-  background: #eef1f6;
-  border: 1px solid #d4dbe8;
-  color: #3d4a63;
-}
-
-/* Restart-login username recap and other base-page bits. */
+.df-alert.alert-error, .df-alert.alert-danger { border: 1px solid #f2d0d3; background: #fff4f4; color: #a53d45; }
+.df-alert.alert-success { border: 1px solid #ccebdc; background: #f0faf5; color: #21754c; }
+.df-alert.alert-warning { border: 1px solid #efdfb8; background: #fff9ed; color: #886326; }
+.df-alert.alert-info { border: 1px solid #d8e7fc; background: #f2f7ff; color: #375f9f; }
 #kc-username label { font-weight: 600; }
-.kc-tooltip-text { font-size: 12.5px; color: var(--df-sub); }
+.kc-tooltip-text { color: var(--df-sub); font-size: 12px; }
+footer { margin-top: 18px; color: var(--df-sub); font-size: 12px; text-align: center; }
 
-footer {
-  margin-top: 18px;
-  font-size: 12.5px;
-  color: var(--df-sub);
-  text-align: center;
+@media (max-width: 800px) {
+  .df-login { display: block; min-height: 100vh; background: #f5f8fd; }
+  .df-header { min-height: 0; padding: 25px 24px; border-right: 0; background: transparent; }
+  .df-header::before, .df-header::after { display: none; }
+  .df-header-wrapper { font-size: 18px; }
+  .df-card { width: calc(100% - 32px); max-width: 460px; margin: 12px auto 32px; padding: 32px 26px; border: 1px solid var(--df-line); border-radius: 14px; box-shadow: 0 8px 28px rgba(33, 64, 110, .05); }
+  h1#kc-page-title { font-size: 26px; }
 }
+@media (max-width: 380px) { .df-card { padding: 28px 20px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

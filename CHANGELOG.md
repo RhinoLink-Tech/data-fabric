@@ -5,10 +5,12 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- Refresh the optional identity and data-source onboarding pages with a consistent, responsive layout; existing authentication, source management and authorization remain in place.
 - Prepare WorkBuddy Expert v1.0.4 to use the published online connector by default, with an explicit self-hosted build option. At merge time the new package had not been submitted to WorkBuddy or independently accepted by a user (#917).
 - Give actionable, secret-safe failure guidance for the experimental SQLite snapshot wrapper, while retaining its existing safety checks (#931).
 
 ### Fixed
+- Preserve Keycloak's configured registration profile fields, terms and reCAPTCHA in the optional Data Fabric identity theme.
 - Harden experimental SQLite snapshot operations: refuse paused or restarting selected services, bound Docker commands, and preserve the primary failure when cleanup also fails. Timed-out containers may still run; ownership-safe temporary-file cleanup remains open (#933, #934, #938, #927).
 - Generate new local MCP test certificates as server end entities so clients such as Codex can trust them; preserve existing certificates and keys unchanged (#926).
 - Remove one trailing statement terminator before Oracle batch pagination, refuse multiple statements, and keep a trailing `--` comment from swallowing the appended page clause (#739).
