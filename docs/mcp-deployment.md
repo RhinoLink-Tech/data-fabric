@@ -419,6 +419,47 @@ credential handling, and checks. It uses the current MCP Python SDK v2 client
 transport. Applications that already use Codex, Deep Code, or another MCP-capable
 host can connect that host directly and install the shared Agent Skill instead.
 
+## Rate limits and HTTP 429
+
+The remote MCP entrance applies a per-peer token bucket before OIDC
+authentication. The default is 60 requests per minute with a burst of 10,
+keyed by the transport peer address; configure it with
+`security.rate_limit_per_minute` and `security.rate_limit_burst` (environment
+variables `SECURITY_RATE_LIMIT_PER_MINUTE` and `SECURITY_RATE_LIMIT_BURST`), as
+listed under [Security Configuration](configuration.md#security-configuration).
+Deployments may configure different values, so check the `security` section of
+your own configuration rather than assuming the defaults.
+
+Multiple clients behind the same peer address share one bucket. For example,
+several sessions, handshakes and tool calls behind the same NAT or proxy peer
+consume the same capacity; the gateway keys the bucket by the transport peer,
+not by token or client session.
+
+When the bucket is empty, the MCP endpoint returns HTTP `429` with a
+`Retry-After` header in seconds (one token refills per second at the default
+60 requests per minute) and a JSON body whose `error` is
+`rate_limit_exceeded`. Wait at least the `Retry-After` interval before retrying;
+a tight loop of reconnects or parallel tool calls can exhaust the burst again.
+
+The separate in-flight concurrency cap (`mcp.max_concurrent_requests`, default
+64) returns HTTP `503` with `Retry-After: 1` and `error: service_busy`, not
+`429`.
+
+To diagnose a suspected limit:
+
+- **Confirm the status before calling it throttling.** Check client output or
+  gateway diagnostics for HTTP `429` or the JSON error above. Some Codex
+  0.177.4 handshakes surface a generic transport-closed error when
+  initialization receives `429`; generic transport errors also have other
+  causes, such as TLS trust, an expired or missing token, or an unreachable
+  service.
+- **Check safe server or ingress diagnostics.** Use request status counts or
+  the gateway's own logs. Do not paste raw logs, `.env`, tokens or configuration
+  containing credentials into issues.
+- **Retry with the same identity after the wait.** Do not disable rate
+  limiting, authentication or TLS verification, and do not raise limits merely
+  to mask a client that retries in a tight loop.
+
 ## Local stdio vs remote Streamable HTTP
 
 | | stdio (local) | Streamable HTTP (remote) |
