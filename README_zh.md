@@ -92,7 +92,7 @@ SQL v1 是面向常见 `SELECT` 工作负载的统一**只读**子集——不�
 
 请从[已发布的版本化 Release](https://github.com/RhinoLink-Tech/data-fabric/releases)选择可用版本，并使用该 Release 中对应的 digest 固定 `linux/amd64` 安装指南。当前 v2.1.0 正式版请参阅[分步安装指南](docs/releases/v2.1.0-install-zh.md)。只使用相应 Release 已记录的版本和不可变镜像 digest；Release 页面是该版本制品集合的唯一依据。源码构建仍适用于开发和本地修改。
 
-示例配置使用 MySQL 元数据数据库，并由 REST 与 MCP 两个独立进程共享；预置数据为合成数据。示例本身不证明外部采用、生产容量或 SLA。另有一次范围受限的[外部团队采用验收](https://github.com/RhinoLink-Tech/data-fabric/issues/458)已通过，操作细节保存在获准的私有位置。请同时查看[首个采用者画像](docs/product/first-adopter-profile.md)、[数据源支持目录](docs/data-source-support.md)和[当前运行边界](docs/roadmap.md#current-operating-limits)。
+示例配置使用 MySQL 元数据数据库，并由 REST 与 MCP 两个独立进程共享；预置数据为合成数据。示例本身不证明外部采用、生产容量或 SLA。另有一次范围受限的[外部团队采用验收](https://github.com/RhinoLink-Tech/data-fabric/issues/458)已通过，操作细节保存在获准的私有位置；更广泛的采用者和产品价值假设仍需验证。请同时查看[首个采用者画像](docs/product/first-adopter-profile.md)、[数据源支持目录](docs/data-source-support.md)和[当前运行边界](docs/roadmap.md#current-operating-limits)。
 
 该发布 profile 面向单机部署，不承诺 HA、生产容量或 SLA。发布镜像路径要求 Docker Engine 24 或更高版本、Docker Compose 2.24 或更高版本、OpenSSL、带标准库的 Python 3，以及能够为已配置受众和查询 scope 签发 access token 的 OIDC 身份提供方；无需在宿主机安装 Go 或 Python 第三方包。
 
