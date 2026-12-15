@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RhinoLink-Tech/data-fabric/internal/auditlog"
+	"github.com/RhinoLink-Tech/data-fabric/internal/database"
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
 	"github.com/RhinoLink-Tech/data-fabric/internal/repository"
 	"github.com/RhinoLink-Tech/data-fabric/internal/security"
@@ -245,7 +246,7 @@ func (m *MCPServer) SetSourceConnectivityTester(t SourceConnectivityTester) {
 	m.sourceConnectivityTester = t
 	m.sourceConnectivitySlots = make(chan struct{}, 4)
 	m.addTool("test_data_source_connection", mcp.NewTool("test_data_source_connection",
-		mcp.WithDescription("Test a stored MySQL or PostgreSQL source, or MariaDB and TiDB when allowed by the instance policy, without exposing configuration. Requires data-fabric.sources.manage and source ownership."),
+		mcp.WithDescription("Test an eligible stored SQL source without exposing its configuration; use list_source_types to inspect the deployment's supported types. TiDB requires an account with only direct SELECT and USAGE privileges. Requires data-fabric.sources.manage and source ownership."),
 		mcp.WithString("datasource_id", mcp.Required())), m.requireManagementGrant(m.handleTestDataSourceConnection, ""))
 }
 func (m *MCPServer) handleDeleteDataSource(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -296,8 +297,9 @@ func (m *MCPServer) handleTestDataSourceConnection(ctx context.Context, req mcp.
 		auditlog.MarkDecision(ctx, auditlog.DecisionDeny, "source_management_access_denied")
 		return mcp.NewToolResultError("source is unavailable or access is denied"), nil
 	}
-	if source.Type != model.DatabaseTypePostgreSQL && source.Type != model.DatabaseTypeMySQL &&
-		!((source.Type == model.DatabaseTypeMariaDB || source.Type == model.DatabaseTypeTiDB || source.Type == model.DatabaseTypeClickHouse) && m.sourceTypePolicy != nil && m.sourceTypePolicy.AllowsSourceType(source.Type)) {
+	if database.RestrictedOnboardingProtocol(source.Type) == "" ||
+		((source.Type != model.DatabaseTypePostgreSQL && source.Type != model.DatabaseTypeMySQL) &&
+			(m.sourceTypePolicy == nil || !m.sourceTypePolicy.AllowsSourceType(source.Type))) {
 		return mcp.NewToolResultError("connection testing is unavailable for this source type"), nil
 	}
 	// User-controlled filesystem paths are never valid probe parameters.

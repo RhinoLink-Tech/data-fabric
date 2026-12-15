@@ -15,13 +15,27 @@
       if (m && m[1] === flowMatch[1]) { sessionStorage.removeItem(returnKey); location.replace(back); return; }
     }
   } catch (_) { /* storage may be disabled */ }
-  fields.type.addEventListener('change', () => { el('tidb-note').hidden = !['tidb', 'clickhouse'].includes(fields.type.value); });
+  let suggestPort = () => {};
+  fields.type.addEventListener('change', () => {
+    el('tidb-note').hidden = !['tidb', 'clickhouse'].includes(fields.type.value);
+    suggestPort();
+  });
   let tlsChanged = false;
   if (update) {
     fields.name.required = false; fields.name.value = ''; fields.name.disabled = true;
     fields.ssl.indeterminate = true; el('update-tls-note').hidden = false;
     fields.ssl.addEventListener('change', () => { tlsChanged = true; fields.ssl.indeterminate = false; });
     fields.tlsCA.addEventListener('change', () => { tlsChanged = true; });
+  } else {
+    fields.ssl.checked = true;
+    let suggestedPort = '';
+    suggestPort = () => {
+      if (fields.port.value && fields.port.value !== suggestedPort) return;
+      const defaults = {postgresql: 5432, mysql: 3306, mariadb: 3306, tidb: 4000, clickhouse: 9440, opengauss: 5432, gaussdb_postgres: 8000, kingbasees: 54321, oscar: 2003, oceanbase_mysql: 2881, tdsql: 3306, gbase_8t: 9088};
+      suggestedPort = defaults[fields.type.value] ? String(defaults[fields.type.value]) : '';
+      fields.port.value = suggestedPort;
+    };
+    fields.ssl.addEventListener('change', suggestPort);
   }
   let csrf = '';
   const message = (id, text) => { const node = el(id); node.textContent = text; node.hidden = !text; };
@@ -29,7 +43,13 @@
   async function request(path, options = {}) {
     const headers = {'Accept':'application/json'};
     if (options.method === 'POST') { headers['Content-Type'] = 'application/json'; headers['X-CSRF-Token'] = csrf; }
-    return fetch(path, {...options, headers, credentials:'same-origin', cache:'no-store', redirect:'error', referrerPolicy:'no-referrer'});
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), options.method === 'POST' ? 30000 : 10000);
+    try {
+      return await fetch(path, {...options, headers, credentials:'same-origin', cache:'no-store', redirect:'error', referrerPolicy:'no-referrer', signal:controller.signal});
+    } finally {
+      clearTimeout(timeout);
+    }
   }
   function body() {
     if (!form.reportValidity()) throw new Error('请检查必填项。');
@@ -89,7 +109,8 @@
       if (!Array.isArray(catalog)) { fail('数据源类型目录不可用。'); return; }
       for (const item of catalog) {
         if (!item || typeof item.type !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(item.type) || item.enabled !== true) continue;
-        const opt = document.createElement('option'); opt.value = item.type; opt.textContent = typeof item.name === 'string' ? item.name : item.type; fields.type.appendChild(opt);
+        const labels = {opengauss:'openGauss（PostgreSQL 兼容）', gaussdb_postgres:'GaussDB（PostgreSQL 兼容）', kingbasees:'人大金仓 KingbaseES（PostgreSQL 兼容）', oscar:'神通 Oscar（PostgreSQL 兼容）', oceanbase_mysql:'OceanBase（MySQL 模式）', tdsql:'TDSQL（MySQL 兼容）', gbase_8t:'GBase 8t（MySQL 兼容）'};
+        const opt = document.createElement('option'); opt.value = item.type; opt.textContent = labels[item.type] || (typeof item.name === 'string' ? item.name : item.type); fields.type.appendChild(opt);
       }
       if (fields.type.options.length === 1) { fail('当前服务没有可通过此向导添加的数据源类型。'); return; }
       message('loading',''); form.hidden = false;

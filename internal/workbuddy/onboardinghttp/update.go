@@ -36,7 +36,7 @@ func (h *Handler) applyUpdate(ctx context.Context, store updateFlowStore, audit 
 	if !actorValid(actor) || store == nil || audit == nil || pool == nil || !h.types[typ] {
 		return "", errors.New("update unavailable")
 	}
-	if !safeIdentifier.MatchString(cfg.Database) || !safeIdentifier.MatchString(cfg.Username) || (cfg.Schema != "" && !safeIdentifier.MatchString(cfg.Schema)) || !database.ValidOnboardingPassword(cfg.Password) {
+	if !safeIdentifier.MatchString(cfg.Database) || !safeUsername.MatchString(cfg.Username) || (cfg.Schema != "" && !safeIdentifier.MatchString(cfg.Schema)) || !database.ValidOnboardingPassword(cfg.Password) {
 		return "", errors.New("invalid configuration")
 	}
 	if !h.validator.IsSupportedDataSourceType(typ) || h.validator.ValidateDataSourceConfiguration(&cfg, typ) != nil {

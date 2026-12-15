@@ -13,6 +13,15 @@ func TestWorkbuddyRequiresIsolatedRestrictedConfiguration(t *testing.T) {
 	t.Setenv("DATA_FABRIC_WORKBUDDY_OPENGAUSS", "")
 	t.Setenv("DATA_FABRIC_WORKBUDDY_SOURCE_UPDATES", "")
 	t.Setenv("DATA_FABRIC_WORKBUDDY_ONBOARDING", "")
+	t.Setenv("DATA_FABRIC_WORKBUDDY_HOSTED_SOURCE_TYPES", "true")
+	if _, err := readWorkbuddyConfig(nil); err == nil {
+		t.Fatal("hosted types require onboarding")
+	}
+	t.Setenv("DATA_FABRIC_WORKBUDDY_HOSTED_SOURCE_TYPES", "invalid")
+	if _, err := readWorkbuddyConfig(nil); err == nil {
+		t.Fatal("invalid hosted types toggle accepted")
+	}
+	t.Setenv("DATA_FABRIC_WORKBUDDY_HOSTED_SOURCE_TYPES", "")
 	t.Setenv("DATA_FABRIC_WORKBUDDY_TIDB", "true")
 	if _, err := readWorkbuddyConfig(nil); err == nil {
 		t.Fatal("TiDB without onboarding accepted")
@@ -90,6 +99,16 @@ func TestWorkbuddyRequiresIsolatedRestrictedConfiguration(t *testing.T) {
 	if c.policy.AllowsSourceType(model.DatabaseTypeMariaDB) {
 		t.Fatal("MariaDB should be off by default")
 	}
+	t.Setenv("DATA_FABRIC_WORKBUDDY_HOSTED_SOURCE_TYPES", "true")
+	hosted, err := readWorkbuddyConfig(cfg)
+	if err != nil || !hosted.policy.AllowsSourceType(model.DatabaseTypeOceanBaseMySQL) {
+		t.Fatal("explicit hosted source types rejected", err)
+	}
+	if c.policy.AllowsSourceType(model.DatabaseTypeOceanBaseMySQL) {
+		t.Fatal("existing policy must remain immutable")
+	}
+	t.Setenv("DATA_FABRIC_WORKBUDDY_HOSTED_SOURCE_TYPES", "false")
+
 	t.Setenv("DATA_FABRIC_WORKBUDDY_MARIADB", "true")
 	enabled, err := readWorkbuddyConfig(cfg)
 	if err != nil || !enabled.policy.AllowsSourceType(model.DatabaseTypeMariaDB) {

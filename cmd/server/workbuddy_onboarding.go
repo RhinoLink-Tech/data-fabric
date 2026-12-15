@@ -57,8 +57,15 @@ func readWorkbuddyConfig(cfg *config.Config) (*workbuddyConfig, error) {
 	if bridge != "" && bridge != "false" && bridge != "true" {
 		return nil, errors.New("invalid WorkBuddy bridge toggle")
 	}
+	hostedSources := strings.TrimSpace(os.Getenv("DATA_FABRIC_WORKBUDDY_HOSTED_SOURCE_TYPES"))
+	if hostedSources != "" && hostedSources != "false" && hostedSources != "true" {
+		return nil, errors.New("invalid hosted source types toggle")
+	}
 	raw := strings.TrimSpace(os.Getenv("DATA_FABRIC_WORKBUDDY_ONBOARDING"))
 	if raw == "" || raw == "false" {
+		if hostedSources == "true" {
+			return nil, errors.New("hosted source types require onboarding")
+		}
 		if bridge == "true" {
 			return nil, errors.New("WorkBuddy bridge requires onboarding")
 		}
@@ -118,6 +125,21 @@ func readWorkbuddyConfig(cfg *config.Config) (*workbuddyConfig, error) {
 	c.policy, err = database.NewFixedIPEgressPolicyWithClickHouse(c.cidrs, c.ports, strings.TrimSpace(os.Getenv("DATA_FABRIC_WORKBUDDY_CA_FILE")), mariadb == "true", openGauss == "true", tidb == "true", clickhouse == "true")
 	if err != nil {
 		return nil, errors.New("invalid WorkBuddy egress policy")
+	}
+	if hostedSources == "true" {
+		c.policy.EnableHostedSourceTypes()
+	}
+	public := strings.TrimSpace(os.Getenv("DATA_FABRIC_WORKBUDDY_PUBLIC_DATABASES"))
+	if public != "" && public != "false" && public != "true" {
+		return nil, errors.New("invalid public database toggle")
+	}
+	if public == "true" {
+		c.policy.EnablePublicDatabaseEndpoints()
+	}
+	if host := strings.TrimSpace(os.Getenv("DATA_FABRIC_WORKBUDDY_SYNTHETIC_TRINO_IP")); host != "" {
+		if err = c.policy.PinSyntheticTrino(host); err != nil {
+			return nil, errors.New("invalid synthetic Trino coordinator")
+		}
 	}
 	return c, nil
 }

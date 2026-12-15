@@ -18,7 +18,7 @@ import (
 // restrictedClickHouseOptions is called only after the fixed-IP policy has
 // admitted the source. A single numeric address is used for the native
 // connection while TLS validates the independently pinned server name.
-func restrictedClickHouseOptions(c model.DataSourceConfig, caPEM []byte) (*clickhouse.Options, error) {
+func restrictedClickHouseOptions(c model.DataSourceConfig, caPEM []byte, enforceReadOnly bool) (*clickhouse.Options, error) {
 	ip, err := netip.ParseAddr(c.Host)
 	if err != nil || !ip.Is4() || !c.SSL || c.Port < 1 || c.Port > 65535 || c.TLSServerName == "" {
 		return nil, ErrEgressDenied
@@ -33,18 +33,22 @@ func restrictedClickHouseOptions(c model.DataSourceConfig, caPEM []byte) (*click
 	} else if c.TLSCA != "" && c.TLSCA != "system" {
 		return nil, ErrEgressDenied
 	}
-	return &clickhouse.Options{
+	options := &clickhouse.Options{
 		Protocol:    clickhouse.Native,
 		Addr:        []string{net.JoinHostPort(ip.String(), strconv.Itoa(c.Port))},
 		Auth:        clickhouse.Auth{Database: c.Database, Username: c.Username, Password: c.Password},
 		TLS:         tlsConfig,
 		DialTimeout: 5 * time.Second,
 		ReadTimeout: 5 * time.Second,
-	}, nil
+	}
+	if enforceReadOnly {
+		options.Settings = clickhouse.Settings{"readonly": 1}
+	}
+	return options, nil
 }
 
-func openRestrictedClickHouse(c model.DataSourceConfig, caPEM []byte) (*sql.DB, error) {
-	options, err := restrictedClickHouseOptions(c, caPEM)
+func openRestrictedClickHouse(c model.DataSourceConfig, caPEM []byte, enforceReadOnly bool) (*sql.DB, error) {
+	options, err := restrictedClickHouseOptions(c, caPEM, enforceReadOnly)
 	if err != nil {
 		return nil, err
 	}

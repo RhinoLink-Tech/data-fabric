@@ -8,6 +8,6 @@ import (
 )
 
 // The Core build does not contain the ClickHouse native driver.
-func openRestrictedClickHouse(_ model.DataSourceConfig, _ []byte) (*sql.DB, error) {
+func openRestrictedClickHouse(_ model.DataSourceConfig, _ []byte, _ bool) (*sql.DB, error) {
 	return nil, ErrEgressDenied
 }

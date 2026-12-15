@@ -197,6 +197,11 @@ func (cp *ConnectionPool) GetNativeSQLAPIExecutor(ctx context.Context, dataSourc
 	if dataSource == nil {
 		return nil, false, fmt.Errorf("data source is required")
 	}
+	if cp.egress != nil {
+		if err := cp.egress.Check(dataSource); err != nil {
+			return nil, false, err
+		}
+	}
 	driver, err := cp.registry.GetDriver(dataSource.Type)
 	if err != nil {
 		return nil, false, err
@@ -226,16 +231,11 @@ func (cp *ConnectionPool) GetNativeAPIExecutor(ctx context.Context, dataSource *
 	bounded := cp.boundedPoolTTL > 0
 	cp.mutex.RUnlock()
 	if bounded {
-		// These types use the controlled database/sql path; never open a native
-		// executor in bounded mode. MariaDB is eligible only under its explicit
-		// restricted-egress opt-in and is still checked on every SQL lease.
-		switch dataSource.Type {
-		case model.DatabaseTypeMySQL, model.DatabaseTypePostgreSQL:
+		if dataSource.Type == model.DatabaseTypeTrino && cp.egress != nil && cp.egress.Check(dataSource) == nil {
 			return nil, false, nil
-		case model.DatabaseTypeMariaDB, model.DatabaseTypeOpenGauss, model.DatabaseTypeTiDB:
-			if cp.egress != nil && cp.egress.AllowsSourceType(dataSource.Type) {
-				return nil, false, nil
-			}
+		}
+		if cp.egress != nil && cp.egress.AllowsSourceType(dataSource.Type) {
+			return nil, false, nil
 		}
 		return nil, false, fmt.Errorf("native executor is unavailable in bounded mode")
 	}

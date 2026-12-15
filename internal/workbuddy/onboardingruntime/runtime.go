@@ -260,6 +260,7 @@ func New(ctx context.Context, o Options) (*Runtime, error) {
 	if e != nil {
 		return nil, e
 	}
+	probe.SetPublicPolicy(o.Policy)
 	for _, migration := range []func(*gorm.DB) error{onboarding.Migrate, onboarding.MigrateCompletions, onboarding.MigrateQuota, onboarding.MigrateGrants, browserauth.Migrate} {
 		if e = migration(o.DB); e != nil {
 			return nil, errors.New("onboarding schema unavailable")
@@ -302,18 +303,16 @@ func New(ctx context.Context, o Options) (*Runtime, error) {
 	if e != nil {
 		return nil, e
 	}
-	allowedTypes := []model.DatabaseType{model.DatabaseTypeMySQL, model.DatabaseTypePostgreSQL}
-	if o.Policy.AllowsSourceType(model.DatabaseTypeMariaDB) {
-		allowedTypes = append(allowedTypes, model.DatabaseTypeMariaDB)
-	}
-	if o.Policy.AllowsSourceType(model.DatabaseTypeOpenGauss) {
-		allowedTypes = append(allowedTypes, model.DatabaseTypeOpenGauss)
-	}
-	if o.Policy.AllowsSourceType(model.DatabaseTypeTiDB) {
-		allowedTypes = append(allowedTypes, model.DatabaseTypeTiDB)
-	}
-	if o.Policy.AllowsSourceType(model.DatabaseTypeClickHouse) {
-		allowedTypes = append(allowedTypes, model.DatabaseTypeClickHouse)
+	allowedTypes := make([]model.DatabaseType, 0, 12)
+	for _, t := range []model.DatabaseType{
+		model.DatabaseTypeMySQL, model.DatabaseTypePostgreSQL, model.DatabaseTypeMariaDB,
+		model.DatabaseTypeOpenGauss, model.DatabaseTypeTiDB, model.DatabaseTypeClickHouse,
+		model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar,
+		model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t,
+	} {
+		if o.Policy.AllowsSourceType(t) {
+			allowedTypes = append(allowedTypes, t)
+		}
 	}
 	manager, e := web.New(o.DB, o.Vault, o.Validator, web.BrowserAuth{Handler: login, Origin: o.Origin}, flow, restrictedProbe{probe, o.Policy}, web.TransactionalAudit{FingerprintKey: o.AuditKey}, allowedTypes)
 	if e != nil {

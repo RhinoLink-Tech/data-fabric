@@ -21,20 +21,89 @@ import (
 // EVERY source using this pool, including existing sources and metadata calls.
 // Changing a policy requires restarting/draining the process: a previously
 // returned *sql.DB or an already running query cannot be revoked by this API.
-// The policy admits pinned IPv4 MySQL/PostgreSQL sources; TLS verifies
+// The policy admits pinned IPv4 MySQL/MariaDB/PostgreSQL sources; TLS verifies
 // the original hostname against system or operator-provisioned trust roots.
 type FixedIPEgressPolicy struct {
-	prefixes        []netip.Prefix
-	ports           map[int]struct{}
-	caTag           string
-	caPEM           []byte
-	allowMariaDB    bool
-	allowOpenGauss  bool
-	allowTiDB       bool
-	allowClickHouse bool
+	prefixes          []netip.Prefix
+	ports             map[int]struct{}
+	caTag             string
+	caPEM             []byte
+	pinnedTrino       string
+	publicDatabases   bool
+	hostedSourceTypes bool
+	allowMariaDB      bool
+	allowOpenGauss    bool
+	allowTiDB         bool
+	allowClickHouse   bool
+}
+
+// EnablePublicDatabaseEndpoints is an operator opt-in at startup. Public
+// destinations additionally require verified TLS and the configured port gate.
+func (p *FixedIPEgressPolicy) EnablePublicDatabaseEndpoints() {
+	if p != nil {
+		p.publicDatabases = true
+	}
+}
+
+// EnableHostedSourceTypes opts a hosted deployment into the explicitly
+// implemented compatible SQL protocols. Address admission remains separate.
+func (p *FixedIPEgressPolicy) EnableHostedSourceTypes() {
+	if p != nil {
+		p.hostedSourceTypes = true
+	}
+}
+
+var nonPublicIPv4 = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("224.0.0.0/4"), netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+func (p *FixedIPEgressPolicy) AllowsPublicAddress(ip netip.Addr) bool {
+	if p == nil || !p.publicDatabases || !ip.Is4() || !ip.IsGlobalUnicast() {
+		return false
+	}
+	for _, prefix := range nonPublicIPv4 {
+		if prefix.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+// PinSyntheticTrino permits only the operator's exact internal test coordinator.
+// It must be called at startup, before the policy is shared with a pool.
+func (p *FixedIPEgressPolicy) PinSyntheticTrino(host string) error {
+	ip, err := netip.ParseAddr(host)
+	if p == nil || p.pinnedTrino != "" || err != nil || !ip.Is4() || !ip.IsPrivate() {
+		return ErrEgressDenied
+	}
+	p.pinnedTrino = ip.String()
+	return nil
 }
 
 var safeDSNPart = regexp.MustCompile(`^[A-Za-z0-9._~-]*$`)
+var safeDSNUser = regexp.MustCompile(`^[A-Za-z0-9._~@#-]*$`)
+
+// RestrictedOnboardingProtocol describes only drivers for which this
+// restricted pool has an explicit structured connector implementation.
+func RestrictedOnboardingProtocol(t model.DatabaseType) string {
+	switch t {
+	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeTiDB, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t:
+		return "mysql"
+	case model.DatabaseTypePostgreSQL, model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar:
+		return "postgresql"
+	case model.DatabaseTypeClickHouse:
+		return "clickhouse"
+	default:
+		return ""
+	}
+}
+
 var ErrEgressDenied = errors.New("data source blocked by egress policy")
 
 func NewFixedIPEgressPolicy(cidrs []string, ports []int) (*FixedIPEgressPolicy, error) {
@@ -131,10 +200,29 @@ func NewRestrictedConnectionPool(registry *DriverRegistry, tm *security.TokenMan
 // AllowsSourceType reports only the connector-type constraint. A true result
 // does not grant access or imply that a source configuration will pass policy.
 func (p *FixedIPEgressPolicy) AllowsSourceType(t model.DatabaseType) bool {
-	return p != nil && (t == model.DatabaseTypeMySQL || t == model.DatabaseTypePostgreSQL || (p.allowMariaDB && t == model.DatabaseTypeMariaDB) || (p.allowOpenGauss && t == model.DatabaseTypeOpenGauss) || (p.allowTiDB && t == model.DatabaseTypeTiDB) || (p.allowClickHouse && t == model.DatabaseTypeClickHouse))
+	if p == nil {
+		return false
+	}
+	// Hosted source types and public-network access require separate opt-ins.
+	// Without the hosted opt-in, keep upstream per-source default-off gates.
+	if p.hostedSourceTypes && RestrictedOnboardingProtocol(t) != "" {
+		return true
+	}
+	return t == model.DatabaseTypeMySQL || t == model.DatabaseTypePostgreSQL ||
+		(p.allowMariaDB && t == model.DatabaseTypeMariaDB) ||
+		(p.allowOpenGauss && t == model.DatabaseTypeOpenGauss) ||
+		(p.allowTiDB && t == model.DatabaseTypeTiDB) ||
+		(p.allowClickHouse && t == model.DatabaseTypeClickHouse)
 }
 
 func (p *FixedIPEgressPolicy) Check(ds *model.DataSource) error {
+	if p != nil && ds != nil && ds.Type == model.DatabaseTypeTrino {
+		c := ds.Config
+		if p.pinnedTrino == "" || c.Host != p.pinnedTrino || c.Port != 8080 || c.Database != "business_pg" || c.Schema != "public" || c.Username != "workbuddy_federated" || c.Password != "" || c.SSL || c.SSLMode != "" || c.SSLRootCert != "" || c.TLSServerName != "" || c.TLSCA != "" || c.Timezone != "" || len(c.AdditionalProps) != 0 {
+			return ErrEgressDenied
+		}
+		return nil
+	}
 	if ds == nil || !p.AllowsSourceType(ds.Type) {
 		return ErrEgressDenied
 	}
@@ -158,6 +246,9 @@ func (p *FixedIPEgressPolicy) Check(ds *model.DataSource) error {
 			break
 		}
 	}
+	if !allowed && c.SSL && p.AllowsPublicAddress(ip) {
+		allowed = true
+	}
 	if !allowed || c.SSLRootCert != "" || c.Timezone != "" || len(c.AdditionalProps) != 0 {
 		return ErrEgressDenied
 	}
@@ -174,7 +265,7 @@ func (p *FixedIPEgressPolicy) Check(ds *model.DataSource) error {
 	} else if c.TLSServerName != "" || c.TLSCA != "" || (c.SSLMode != "" && c.SSLMode != "disable") {
 		return ErrEgressDenied
 	}
-	if c.Username == "" || c.Database == "" || !safeDSNPart.MatchString(c.Username) || !ValidOnboardingPassword(c.Password) || !safeDSNPart.MatchString(c.Database) {
+	if c.Username == "" || c.Database == "" || !safeDSNUser.MatchString(c.Username) || !ValidOnboardingPassword(c.Password) || !safeDSNPart.MatchString(c.Database) {
 		return ErrEgressDenied
 	}
 	return nil

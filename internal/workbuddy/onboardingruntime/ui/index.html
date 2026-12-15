@@ -74,6 +74,7 @@
           <section class="form-section security-section" aria-labelledby="security-title">
             <div class="section-heading"><span class="section-number">04</span><div><h3 id="security-title">连接安全</h3><p>根据数据源配置选择连接和证书设置。</p></div></div>
             <label class="check"><input name="ssl" type="checkbox"><span>使用 TLS 并验证服务器证书</span></label>
+            <small class="field-hint">公网连接需启用 TLS 并符合服务的网络策略；建议使用只读数据库账号。</small>
             <label class="ca-label">证书信任<select name="tlsCA"><option value="system">系统信任的 CA</option><option value="custom">管理员配置的 CA</option></select></label>
             <small class="field-hint">服务会固定允许的 IP，并使用原主机名验证证书。</small>
           </section>

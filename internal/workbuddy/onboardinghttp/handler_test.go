@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/RhinoLink-Tech/data-fabric/internal/database"
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
 	"github.com/RhinoLink-Tech/data-fabric/internal/security"
 	"github.com/RhinoLink-Tech/data-fabric/internal/security/onboarding"
@@ -56,6 +57,57 @@ func (s testStore) Inspect(_ context.Context, id string, p onboarding.Principal)
 }
 
 type valid struct{}
+
+type validMariaDB struct{ valid }
+
+type validRestricted struct{ valid }
+
+func (validRestricted) IsSupportedDataSourceType(t model.DatabaseType) bool {
+	return database.RestrictedOnboardingProtocol(t) != ""
+}
+
+func TestDomesticTypesOfferedOnlyWithSession(t *testing.T) {
+	types := []model.DatabaseType{model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t}
+	allowed := map[model.DatabaseType]bool{}
+	for _, v := range types {
+		allowed[v] = true
+	}
+	a := &testAuth{actor: Actor{Issuer: "issuer", Subject: "subject", Tenant: "tenant", UserID: "user", CSRF: "csrf"}, allow: true}
+	h := &Handler{validator: validRestricted{}, auth: a, types: allowed}
+	w := httptest.NewRecorder()
+	h.Types(w, httptest.NewRequest("GET", "/onboarding/types", nil))
+	for _, typ := range types {
+		if !strings.Contains(w.Body.String(), `"type":"`+string(typ)+`"`) {
+			t.Fatalf("missing %s", typ)
+		}
+	}
+	a.allow = false
+	w = httptest.NewRecorder()
+	h.Types(w, httptest.NewRequest("GET", "/onboarding/types", nil))
+	if w.Code != 403 {
+		t.Fatal("unauthenticated request accepted")
+	}
+}
+
+func (validMariaDB) IsSupportedDataSourceType(t model.DatabaseType) bool {
+	return t == model.DatabaseTypeMariaDB
+}
+
+func TestMariaDBTypesRequireAuthenticatedSession(t *testing.T) {
+	a := &testAuth{actor: Actor{Issuer: "issuer", Subject: "subject", Tenant: "tenant", UserID: "user", CSRF: "csrf"}, allow: true}
+	h := &Handler{validator: validMariaDB{}, auth: a, types: map[model.DatabaseType]bool{model.DatabaseTypeMariaDB: true}}
+	w := httptest.NewRecorder()
+	h.Types(w, httptest.NewRequest("GET", "/onboarding/types", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"type":"mariadb"`) {
+		t.Fatalf("MariaDB type missing: %d %s", w.Code, w.Body.String())
+	}
+	a.allow = false
+	w = httptest.NewRecorder()
+	h.Types(w, httptest.NewRequest("GET", "/onboarding/types", nil))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("unauthenticated types returned %d", w.Code)
+	}
+}
 
 func (valid) IsSupportedDataSourceType(t model.DatabaseType) bool {
 	return t == model.DatabaseTypeMySQL
@@ -295,15 +347,6 @@ func TestTLSPinningRejectsDNSRebinding(t *testing.T) {
 	if first.Host != "192.0.2.9" {
 		t.Fatal("pinned configuration mutated")
 	}
-}
-
-type validMariaDB struct{}
-
-func (validMariaDB) IsSupportedDataSourceType(t model.DatabaseType) bool {
-	return t == model.DatabaseTypeMariaDB
-}
-func (validMariaDB) ValidateDataSourceConfiguration(*model.DataSourceConfig, model.DatabaseType) error {
-	return nil
 }
 
 func TestMariaDBWizardTypeGateAndCreation(t *testing.T) {

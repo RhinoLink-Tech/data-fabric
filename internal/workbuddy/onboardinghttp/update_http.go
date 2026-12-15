@@ -110,7 +110,7 @@ func (h *Handler) ServeUpdateFlow(w http.ResponseWriter, r *http.Request, store 
 		return
 	}
 	cfg := model.DataSourceConfig{Host: input.Config.Host, Port: input.Config.Port, Database: input.Config.Database, Schema: input.Config.Schema, Username: input.Config.Username, Password: input.Config.Password, MaxPoolSize: 2, Timeout: 5}
-	if input.Type != typ || !hostPattern.MatchString(cfg.Host) || cfg.Port < 1 || cfg.Port > 65535 || !safeIdentifier.MatchString(cfg.Database) || !safeIdentifier.MatchString(cfg.Username) || (cfg.Schema != "" && !safeIdentifier.MatchString(cfg.Schema)) || !database.ValidOnboardingPassword(cfg.Password) || strings.TrimSpace(input.Name) != "" {
+	if input.Type != typ || !hostPattern.MatchString(cfg.Host) || cfg.Port < 1 || cfg.Port > 65535 || !safeIdentifier.MatchString(cfg.Database) || !safeUsername.MatchString(cfg.Username) || (cfg.Schema != "" && !safeIdentifier.MatchString(cfg.Schema)) || !database.ValidOnboardingPassword(cfg.Password) || strings.TrimSpace(input.Name) != "" {
 		reject(400)
 		return
 	}
