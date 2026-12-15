@@ -52,13 +52,15 @@ readline.createInterface({ input: child.stdout }).on('line', (line) => {
   const { method, resolve, reject } = pending.get(message.id);
   pending.delete(message.id);
   if (message.error) {
-    const detail = String(message.error.message || 'unknown error')
+    const rawDetail = String(message.error.message || 'unknown error');
+    const rateLimited = /\bHTTP 429\b/.test(rawDetail);
+    const detail = rawDetail
       .split(token).join('[redacted]')
       .replace(/Bearer\s+[^\s]+/gi, 'Bearer [redacted]')
       .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted JWT]')
       .replace(/\b[A-Za-z0-9_-]{24,}\b/g, '[redacted]')
       .slice(0, 500);
-    reject(new Error(`Codex ${method} failed: ${detail}`));
+    reject(new Error(`Codex ${method} failed${rateLimited ? ' (HTTP 429)' : ''}: ${detail}`));
   } else resolve(message.result);
 });
 

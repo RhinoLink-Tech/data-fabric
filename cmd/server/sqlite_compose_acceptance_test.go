@@ -131,6 +131,15 @@ func sqliteComposeCodex(t *testing.T, root, dir, endpoint, sourceID, user, tenan
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
 	defer cancel()
+	// Earlier MCP checks use the same peer-address bucket. Allow its default
+	// 10-request burst to refill at 60/min before starting another client;
+	// a 429 during initialization can surface as an opaque transport error.
+	t.Log("Pacing Codex check for the default shared MCP rate limit")
+	select {
+	case <-time.After(10 * time.Second):
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for the MCP rate-limit refill")
+	}
 	cmd := exec.CommandContext(ctx, "node", filepath.Join(root, "scripts/sqlite/codex_client_probe.js"))
 	cmd.Env = append(os.Environ(),
 		"DF_SQLITE_CODEX_URL="+endpoint,

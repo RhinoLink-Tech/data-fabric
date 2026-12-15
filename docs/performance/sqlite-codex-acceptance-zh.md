@@ -25,6 +25,6 @@
 
 ## 标准镜像的自动化客户端检查
 
-[SQLite 镜像工作流](../../.github/workflows/sqlite-metadata-prototype.yml)还会在干净的 Linux 运行器上构建仓库中的标准实验性 `Dockerfile.sqlite` 镜像，并使用合成 PostgreSQL 数据源运行已记录的 Compose 配置。该检查安装固定版本的 Codex CLI 0.177.4，通过其 app-server API 作为真实的程序化 MCP 客户端，显式验证本地 TLS，并分别生成短期身份。它校验授权身份返回的三条有序合成订单、另一租户的来源访问拒绝，以及使用原密钥材料从快照恢复后的两项结果。
+[SQLite 镜像工作流](../../.github/workflows/sqlite-metadata-prototype.yml)还会在干净的 Linux 运行器上构建仓库中的标准实验性 `Dockerfile.sqlite` 镜像，并使用合成 PostgreSQL 数据源运行已记录的 Compose 配置。该检查安装固定版本的 Codex CLI 0.177.4，通过其 app-server API 作为真实的程序化 MCP 客户端，显式验证本地 TLS，并分别生成短期身份。它校验授权身份返回的三条有序合成订单、另一租户的来源访问拒绝，以及使用原密钥材料从快照恢复后的两项结果。由于前面的 MCP 检查共用默认的来源地址限流额度，工作流在每次 Codex 检查前等待十秒让突发额度恢复；这是测试节奏，不是安装耗时。
 
 工作流成功时，`experimental-sqlite-image` 制品记录候选源码版本、镜像身份、操作系统、Docker、Compose、Node 和客户端版本以及 Compose 验收日志；引用结果前应检查具体运行和状态。该探针不调用模型，也不验证 Skill 或独立人员安装体验；它不能证明 WorkBuddy 兼容性或生产可用性。SQLite 仍属实验方案，[#926](https://github.com/RhinoLink-Tech/data-fabric/issues/926)继续跟踪剩余的常规交互客户端验收。
