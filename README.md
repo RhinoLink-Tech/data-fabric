@@ -92,7 +92,7 @@ Pass `sourceDialect` to translate inside the [compatibility matrix](SQL_TRANSLAT
 
 Choose a [published versioned release](https://github.com/RhinoLink-Tech/data-fabric/releases) and its matching digest-pinned `linux/amd64` installation guide. For the current v2.1.0 release, follow the [step-by-step installation guide](docs/releases/v2.1.0-install.md). Use only the version and immutable image digest recorded by that Release; the release page is the source of truth for its artifact set. The source-build path remains available for contributors.
 
-The sample profile uses MySQL metadata and separate REST and MCP processes. Its seeded data is synthetic. It demonstrates the documented path; it does not establish external adoption, production capacity, or an SLA. See the [first-adopter profile](docs/product/first-adopter-profile.md), [connector support catalog](docs/data-source-support.md), and [current operating limits](docs/roadmap.md#current-operating-limits) for the scope and open evidence.
+The sample profile uses MySQL metadata and separate REST and MCP processes. Its seeded data is synthetic; the sample itself does not establish adoption, production capacity, or an SLA. A separate, bounded [external-team evaluation](https://github.com/RhinoLink-Tech/data-fabric/issues/458) was accepted, with operational details kept in approved private storage; broader adopter and value hypotheses still need validation. See the [first-adopter profile](docs/product/first-adopter-profile.md), [connector support catalog](docs/data-source-support.md), and [current operating limits](docs/roadmap.md#current-operating-limits) for the supported scope and evidence.
 
 The published profile is a single-host deployment, not an HA, production-capacity, or SLA claim. Its Compose prerequisites are Docker Engine 24 or later, Docker Compose 2.24 or later, OpenSSL, Python 3 with its standard library, and an OIDC provider that can issue an access token for the configured audience and query scope. The published-image path does not require Go, source compilation, or host Python package installation.
 
@@ -159,8 +159,8 @@ The embedded [data-source management UI](docs/data-source-management-ui.md) is a
 - [Architecture Guide](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
 - [Adoption and Product Value Delivery Plan](docs/plans/gateway-delivery.md)
-- [First-adopter profile and supported preview hypothesis](docs/product/first-adopter-profile.md) (evaluation remains pending)
-- [Open-source adoption and product value program](docs/plans/gateway-delivery.md#productization-program) (planned delivery and evaluation)
+- [First-adopter profile and supported task scope](docs/product/first-adopter-profile.md) (see the [accepted external-team evaluation](https://github.com/RhinoLink-Tech/data-fabric/issues/458))
+- [Open-source adoption and product value program](docs/plans/gateway-delivery.md#productization-program) (historical plan; see the [roadmap](docs/roadmap.md) for current status)
 - [Configuration Guide](docs/configuration.md)
 - [Development Guide](docs/development.md)
 - [Contributing Guide](CONTRIBUTING.md)

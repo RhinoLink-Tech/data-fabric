@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Give actionable, secret-safe failure guidance for the experimental SQLite snapshot wrapper, while retaining its existing safety checks (#931).
 
 ### Fixed
+- Harden experimental SQLite snapshot operations: refuse paused or restarting selected services, bound Docker commands, and preserve the primary failure when cleanup also fails. Timed-out containers may still run; ownership-safe temporary-file cleanup remains open (#933, #934, #938, #927).
 - Generate new local MCP test certificates as server end entities so clients such as Codex can trust them; preserve existing certificates and keys unchanged (#926).
 - Remove one trailing statement terminator before Oracle batch pagination, refuse multiple statements, and keep a trailing `--` comment from swallowing the appended page clause (#739).
 - Recognize the published v2.1.0 source archive and matching image in the current external backup/recovery helper, and provide matching English and Chinese installation guidance. The already published archive and its bundled helper remain unchanged (#919, #920).
