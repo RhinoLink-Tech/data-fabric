@@ -116,6 +116,36 @@ func sqliteComposeResources(t *testing.T, phase, project, envFile, composeFile s
 	}
 }
 
+// sqliteComposeCodex uses the real Codex app-server as a programmatic MCP
+// client. It does not issue a model request or demonstrate an interactive user.
+func sqliteComposeCodex(t *testing.T, root, dir, endpoint, sourceID, user, tenant, expected string) {
+	t.Helper()
+	if os.Getenv("DF_SQLITE_CODEX_ACCEPTANCE") != "github-ci" {
+		return
+	}
+	tokenCommand := exec.Command("python3", filepath.Join(root, "scripts/mcp/onboard.py"),
+		"token", "--directory", dir, "--user", user, "--tenant", tenant)
+	token, err := tokenCommand.Output()
+	if err != nil || strings.TrimSpace(string(token)) == "" {
+		t.Fatal("could not create the isolated Codex test identity")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", filepath.Join(root, "scripts/sqlite/codex_client_probe.js"))
+	cmd.Env = append(os.Environ(),
+		"DF_SQLITE_CODEX_URL="+endpoint,
+		"DF_SQLITE_CODEX_SOURCE_ID="+sourceID,
+		"DF_SQLITE_CODEX_EXPECT="+expected,
+		"DF_SQLITE_CODEX_TOKEN="+strings.TrimSpace(string(token)),
+		"CODEX_CA_CERTIFICATE="+filepath.Join(dir, "tls/tls.crt"),
+	)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Codex MCP %s check failed: %s", expected, output)
+	}
+	t.Log(strings.TrimSpace(string(output)))
+}
+
 func TestSQLiteComposeFirstUse(t *testing.T) {
 	if os.Getenv("DF_SQLITE_RUNTIME_ACCEPTANCE") != "github-ci" || os.Getenv("GITHUB_ACTIONS") != "true" {
 		t.Skip("isolated GitHub CI fixture required")
@@ -232,6 +262,8 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 		t.Fatal("foreign tenant MCP query accepted")
 	}
 	foreignMCP.Close()
+	sqliteComposeCodex(t, root, dir, mcpURL, sourceID, "alice", "team-a", "allow")
+	sqliteComposeCodex(t, root, dir, mcpURL, sourceID, "bob", "team-b", "deny")
 	sqliteComposeResources(t, "after-first-query", project, envFile, composeFile, env)
 	snapshotDir := t.TempDir()
 	if err := os.Chmod(snapshotDir, 0o700); err != nil {
@@ -266,6 +298,8 @@ func TestSQLiteComposeFirstUse(t *testing.T) {
 		t.Fatal("MCP query failed after restore")
 	}
 	mcpClient.Close()
+	sqliteComposeCodex(t, root, dir, mcpURL, sourceID, "alice", "team-a", "allow")
+	sqliteComposeCodex(t, root, dir, mcpURL, sourceID, "bob", "team-b", "deny")
 	// After a path change, back up the running file automatically; reject stale configuration.
 	code, _ = sqliteREST(t, "PUT", api+"/api/v1/datasources/"+sourceID, alice, map[string]any{"name": "restored-orders"})
 	if code != http.StatusOK {
