@@ -27,12 +27,13 @@ func TestDomesticRestrictedProtocolIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	policy.EnableHostedSourceTypes()
 	pool, err := NewRestrictedConnectionPool(nil, nil, nil, true, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.CloseAll()
-	types := []model.DatabaseType{model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t}
+	types := []model.DatabaseType{model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL}
 	for _, typ := range types {
 		t.Run(string(typ), func(t *testing.T) {
 			config := fixtures[RestrictedOnboardingProtocol(typ)]

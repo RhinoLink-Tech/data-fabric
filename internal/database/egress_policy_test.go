@@ -410,3 +410,23 @@ func TestHostedSourceTypesRequireSeparateOptIn(t *testing.T) {
 		t.Fatal("hosted source opt-in exposed the synthetic Trino connector")
 	}
 }
+
+func TestRestrictedUnverifiedMySQLReadOnlyFailsClosed(t *testing.T) {
+	p, err := NewFixedIPEgressPolicy([]string{"10.254.81.10/32"}, []int{9088})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.EnableHostedSourceTypes()
+	source := &model.DataSource{Type: model.DatabaseTypeGBase8t, Config: model.DataSourceConfig{
+		Host: "10.254.81.10", Port: 9088, Database: "orders", Username: "reader", Password: "example",
+	}}
+	if err := p.Check(source); err != nil {
+		t.Fatalf("fixture must pass the endpoint policy: %v", err)
+	}
+	if db, err := p.OpenRestrictedDatabase(source, true); !errors.Is(err, ErrEgressDenied) {
+		if db != nil {
+			db.Close()
+		}
+		t.Fatalf("unverified read-only source was accepted: %v", err)
+	}
+}

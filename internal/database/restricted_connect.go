@@ -109,7 +109,12 @@ func (p *FixedIPEgressPolicy) openRestrictedDatabase(source *model.DataSource, e
 	if source.Type == model.DatabaseTypeTiDB {
 		return sql.OpenDB(tiDBReadOnlyConnector{inner: connector}), nil
 	}
-	if enforceReadOnly && readonly.ModeFor(source.Type) == readonly.ModeConnectorInit {
+	if enforceReadOnly {
+		if readonly.ModeFor(source.Type) != readonly.ModeConnectorInit {
+			// Wire compatibility alone does not establish that a server enforces
+			// the read-only session initializer. Fail closed for unverified types.
+			return nil, fmt.Errorf("%w: read-only session is unverified for this source type", ErrEgressDenied)
+		}
 		return sql.OpenDB(readonly.WrapMySQLConnector(connector)), nil
 	}
 	return sql.OpenDB(connector), nil

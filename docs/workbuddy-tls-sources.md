@@ -11,7 +11,9 @@ public-network opt-in below.
 The extended candidates include GaussDB PostgreSQL, KingbaseES, Oscar,
 OceanBase MySQL, TDSQL and GBase 8t, using the corresponding PostgreSQL- or
 MySQL-compatible restricted connector. Protocol fixture tests do not establish
-compatibility with every vendor server or version. The running service's
+compatibility with every vendor server or version. GBase 8t remains unavailable
+in the restricted read-only pool until its server-side enforcement is verified.
+The running service's
 `list_source_types` response is authoritative for the current instance.
 
 Use a database account with only the privileges needed for read-only queries.
