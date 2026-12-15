@@ -22,11 +22,15 @@ type ipResolver interface {
 }
 
 type AllowedProbe struct {
-	prefixes []netip.Prefix
-	ports    map[int]struct{}
-	slots    chan struct{}
-	resolver ipResolver
+	prefixes     []netip.Prefix
+	ports        map[int]struct{}
+	slots        chan struct{}
+	resolver     ipResolver
+	publicPolicy *database.FixedIPEgressPolicy
 }
+
+// Use the same startup-owned destination policy as the restricted pool.
+func (p *AllowedProbe) SetPublicPolicy(policy *database.FixedIPEgressPolicy) { p.publicPolicy = policy }
 
 func NewAllowedProbe(cidrs []string, ports []int, concurrency int) (*AllowedProbe, error) {
 	if len(cidrs) == 0 || len(ports) == 0 || concurrency < 1 || concurrency > 16 {
@@ -51,7 +55,7 @@ func NewAllowedProbe(cidrs []string, ports []int, concurrency int) (*AllowedProb
 
 // Pin independently resolves each create attempt and preserves the certificate name.
 func (p *AllowedProbe) Pin(ctx context.Context, t model.DatabaseType, c model.DataSourceConfig) (model.DataSourceConfig, error) {
-	if p == nil || len(p.prefixes) == 0 || (t != model.DatabaseTypeMySQL && t != model.DatabaseTypePostgreSQL && t != model.DatabaseTypeMariaDB && t != model.DatabaseTypeOpenGauss && t != model.DatabaseTypeTiDB && t != model.DatabaseTypeClickHouse) {
+	if p == nil || len(p.prefixes) == 0 || database.RestrictedOnboardingProtocol(t) == "" {
 		return model.DataSourceConfig{}, errors.New("network policy unavailable")
 	}
 	if (t == model.DatabaseTypeOpenGauss || t == model.DatabaseTypeTiDB || t == model.DatabaseTypeClickHouse) && !c.SSL {
@@ -81,6 +85,9 @@ func (p *AllowedProbe) Pin(ctx context.Context, t model.DatabaseType, c model.Da
 				chosen = ip
 				break
 			}
+		}
+		if !chosen.IsValid() && c.SSL && p.publicPolicy.AllowsPublicAddress(ip) {
+			chosen = ip
 		}
 		if chosen.IsValid() {
 			break

@@ -64,7 +64,7 @@ func New(db *gorm.DB, vault *security.CredentialVault, validator service.DataSou
 	}
 	types := map[model.DatabaseType]bool{}
 	for _, t := range allowed {
-		if t != model.DatabaseTypeMySQL && t != model.DatabaseTypePostgreSQL && t != model.DatabaseTypeMariaDB && t != model.DatabaseTypeOpenGauss && t != model.DatabaseTypeTiDB && t != model.DatabaseTypeClickHouse {
+		if database.RestrictedOnboardingProtocol(t) == "" {
 			return nil, errors.New("unsupported onboarding source type")
 		}
 		types[t] = true
@@ -96,6 +96,7 @@ var hostPattern = regexp.MustCompile(`^[a-zA-Z0-9.\-_:\[\]]{1,253}$`)
 
 // Bound identifiers; both username and database must be non-empty to avoid driver environment fallbacks.
 var safeIdentifier = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)
+var safeUsername = regexp.MustCompile(`^[A-Za-z0-9._~@#-]{1,128}$`)
 
 func actorValid(a Actor) bool {
 	return a.Issuer != "" && a.Subject != "" && a.Tenant != "" && a.UserID != "" && a.CSRF != ""
@@ -128,7 +129,7 @@ func (h *Handler) Types(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list := []map[string]any{}
-	for _, t := range []model.DatabaseType{model.DatabaseTypePostgreSQL, model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeOpenGauss, model.DatabaseTypeTiDB, model.DatabaseTypeClickHouse} {
+	for _, t := range []model.DatabaseType{model.DatabaseTypePostgreSQL, model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeClickHouse, model.DatabaseTypeTiDB, model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t} {
 		if h.AllowsSourceType(t) {
 			list = append(list, map[string]any{"type": t, "name": string(t), "enabled": true})
 		}
@@ -192,7 +193,7 @@ func (h *Handler) ServeFlow(w http.ResponseWriter, r *http.Request, id, action s
 	}
 	req := service.CreateDataSourceRequest{Name: strings.TrimSpace(input.Name), Type: input.Type, Config: model.DataSourceConfig{Host: input.Config.Host, Port: input.Config.Port, Database: input.Config.Database, Schema: input.Config.Schema, Username: input.Config.Username, Password: input.Config.Password, SSL: input.Config.SSL, TLSCA: input.Config.TLSCA, MaxPoolSize: 2, Timeout: 5}}
 	c := req.Config
-	if !safeIdentifier.MatchString(c.Database) || !safeIdentifier.MatchString(c.Username) || (c.Schema != "" && !safeIdentifier.MatchString(c.Schema)) || !database.ValidOnboardingPassword(c.Password) {
+	if !safeIdentifier.MatchString(c.Database) || !safeUsername.MatchString(c.Username) || (c.Schema != "" && !safeIdentifier.MatchString(c.Schema)) || !database.ValidOnboardingPassword(c.Password) {
 		reject(400)
 		return
 	}

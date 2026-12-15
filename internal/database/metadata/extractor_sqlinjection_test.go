@@ -19,7 +19,7 @@ func TestSQLInjectionResistantColumnQuery(t *testing.T) {
 	// raw payload never appears verbatim.
 	literalTypes := []model.DatabaseType{
 		model.DatabaseTypePostgreSQL,
-		model.DatabaseTypeOpenGauss,
+		model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar,
 		model.DatabaseTypeOracle,
 		model.DatabaseTypeClickHouse,
 		model.DatabaseTypeTrino, // default branch
@@ -36,6 +36,7 @@ func TestSQLInjectionResistantColumnQuery(t *testing.T) {
 	identifierTypes := []model.DatabaseType{
 		model.DatabaseTypeMySQL,
 		model.DatabaseTypeMariaDB,
+		model.DatabaseTypeTiDB, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t,
 		model.DatabaseTypeApacheDoris,
 		model.DatabaseTypeStarRocks,
 	}
@@ -55,6 +56,7 @@ func TestSQLInjectionResistantIndexQuery(t *testing.T) {
 
 	literalTypes := []model.DatabaseType{
 		model.DatabaseTypePostgreSQL,
+		model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar,
 		model.DatabaseTypeTrino, // default branch
 	}
 	for _, dbType := range literalTypes {
@@ -67,6 +69,7 @@ func TestSQLInjectionResistantIndexQuery(t *testing.T) {
 	identifierTypes := []model.DatabaseType{
 		model.DatabaseTypeMySQL,
 		model.DatabaseTypeMariaDB,
+		model.DatabaseTypeTiDB, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t,
 	}
 	for _, dbType := range identifierTypes {
 		want := "SHOW INDEX FROM `" + malicious + "`"
@@ -86,8 +89,10 @@ func TestSQLInjectionResistantPrimaryKeyQuery(t *testing.T) {
 		dbType model.DatabaseType
 	}{
 		{model.DatabaseTypePostgreSQL},
+		{model.DatabaseTypeOpenGauss}, {model.DatabaseTypeGaussDBPostgres}, {model.DatabaseTypeKingbaseES}, {model.DatabaseTypeOscar},
 		{model.DatabaseTypeMySQL},
 		{model.DatabaseTypeMariaDB},
+		{model.DatabaseTypeTiDB}, {model.DatabaseTypeOceanBaseMySQL}, {model.DatabaseTypeTDSQL}, {model.DatabaseTypeGBase8t},
 		{model.DatabaseTypeTrino}, // default branch
 	}
 

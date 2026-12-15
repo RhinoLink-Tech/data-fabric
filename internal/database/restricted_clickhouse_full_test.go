@@ -14,7 +14,7 @@ import (
 
 func TestRestrictedClickHousePinsAddressAndTLSIdentity(t *testing.T) {
 	cfg := model.DataSourceConfig{Host: "192.0.2.7", Port: 9440, Database: "orders", Username: "reader", Password: "synthetic", SSL: true, TLSServerName: "db.example.test"}
-	opts, err := restrictedClickHouseOptions(cfg, nil)
+	opts, err := restrictedClickHouseOptions(cfg, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,6 +22,13 @@ func TestRestrictedClickHousePinsAddressAndTLSIdentity(t *testing.T) {
 		opts.TLS == nil || opts.TLS.ServerName != "db.example.test" || opts.TLS.InsecureSkipVerify ||
 		opts.Auth.Username != "reader" || opts.Auth.Database != "orders" || opts.DialTimeout <= 0 || opts.ReadTimeout <= 0 {
 		t.Fatalf("restricted connector options do not preserve pinning or verification")
+	}
+	if opts.Settings["readonly"] != 1 {
+		t.Fatal("read-only ClickHouse session setting not enforced")
+	}
+	writable, err := restrictedClickHouseOptions(cfg, nil, false)
+	if err != nil || writable.Settings["readonly"] != nil {
+		t.Fatal("probe must not force read-only settings")
 	}
 	for _, change := range []func(*model.DataSourceConfig){
 		func(c *model.DataSourceConfig) { c.Host = "db.example.test" },
@@ -33,7 +40,7 @@ func TestRestrictedClickHousePinsAddressAndTLSIdentity(t *testing.T) {
 	} {
 		bad := cfg
 		change(&bad)
-		if _, err := restrictedClickHouseOptions(bad, nil); !errors.Is(err, ErrEgressDenied) {
+		if _, err := restrictedClickHouseOptions(bad, nil, true); !errors.Is(err, ErrEgressDenied) {
 			t.Fatal("invalid restricted configuration accepted")
 		}
 	}
@@ -90,7 +97,7 @@ func TestBoundedClickHouseUsesRestrictedSQLPath(t *testing.T) {
 	if err = pool.SetBoundedSourceFreshness(time.Second, func(context.Context, *model.DataSource) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	executor, supported, err := pool.GetNativeSQLAPIExecutor(context.Background(), &model.DataSource{ID: "synthetic", Type: model.DatabaseTypeClickHouse})
+	executor, supported, err := pool.GetNativeSQLAPIExecutor(context.Background(), &model.DataSource{ID: "synthetic", Type: model.DatabaseTypeClickHouse, Config: model.DataSourceConfig{Host: "192.0.2.7", Port: 9440, Database: "orders", Username: "reader", Password: "synthetic", SSL: true, TLSServerName: "db.example.test"}})
 	if err != nil || supported || executor != nil {
 		t.Fatalf("GetNativeSQLAPIExecutor() = %#v, %t, %v; want ordinary SQL fallback", executor, supported, err)
 	}

@@ -688,7 +688,7 @@ type indexPart struct {
 
 func indexRowReader(dbType model.DatabaseType, rows *sql.Rows) (func(*sql.Rows) (string, string, int64, bool, error), error) {
 	switch dbType {
-	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB:
+	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeTiDB, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t:
 		cols, err := rows.Columns()
 		if err != nil {
 			return nil, fmt.Errorf("failed to read index result columns: %w", err)
@@ -803,7 +803,7 @@ func mysqlIdentifier(value string) string {
 
 func (e *MetadataExtractor) getTableQuery(dbType model.DatabaseType) string {
 	switch dbType {
-	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeApacheDoris, model.DatabaseTypeStarRocks:
+	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeTiDB, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t, model.DatabaseTypeApacheDoris, model.DatabaseTypeStarRocks:
 		// information_schema instead of SHOW TABLE STATUS: the result aligns
 		// with the three-column scan and reports the real schema and type
 		// (SHOW TABLE STATUS would feed the row count into the schema column).
@@ -816,7 +816,7 @@ func (e *MetadataExtractor) getTableQuery(dbType model.DatabaseType) string {
 		// exposing temporary objects. Do not depend on is_dropped here: it is not
 		// a portable system.tables column across the pinned ClickHouse baseline.
 		return "SELECT name, if(engine IN ('View', 'MaterializedView', 'LiveView', 'WindowView'), 'VIEW', 'TABLE'), database FROM system.tables WHERE database = currentDatabase() AND is_temporary = 0"
-	case model.DatabaseTypePostgreSQL:
+	case model.DatabaseTypePostgreSQL, model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar:
 		// Ordinary views live in pg_views, separate from pg_tables. Materialized
 		// views are not included: they are a distinct relation kind.
 		return "SELECT tablename, 'TABLE' as tabletype, schemaname FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') " +
@@ -836,9 +836,9 @@ func (e *MetadataExtractor) getTableQuery(dbType model.DatabaseType) string {
 
 func (e *MetadataExtractor) getColumnQuery(dbType model.DatabaseType, tableName, schemaName string) string {
 	switch dbType {
-	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeApacheDoris, model.DatabaseTypeStarRocks:
+	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeTiDB, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t, model.DatabaseTypeApacheDoris, model.DatabaseTypeStarRocks:
 		return fmt.Sprintf("SHOW COLUMNS FROM %s", mysqlIdentifier(tableName))
-	case model.DatabaseTypePostgreSQL, model.DatabaseTypeOpenGauss:
+	case model.DatabaseTypePostgreSQL, model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar:
 		return fmt.Sprintf("SELECT column_name, data_type, is_nullable, column_default, '' FROM information_schema.columns WHERE table_name = '%s' AND table_schema = '%s'", escapeSQLStringLiteral(tableName), escapeSQLStringLiteral(schemaName))
 	case model.DatabaseTypeOracle:
 		return fmt.Sprintf("SELECT column_name, data_type, nullable, data_default, '' FROM all_tab_columns WHERE table_name = '%s' AND owner = '%s'", escapeSQLStringLiteral(tableName), escapeSQLStringLiteral(schemaName))
@@ -854,9 +854,9 @@ func (e *MetadataExtractor) getColumnQuery(dbType model.DatabaseType, tableName,
 
 func (e *MetadataExtractor) getIndexQuery(dbType model.DatabaseType, tableName, schemaName string) string {
 	switch dbType {
-	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB:
+	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeTiDB, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t:
 		return fmt.Sprintf("SHOW INDEX FROM %s", mysqlIdentifier(tableName))
-	case model.DatabaseTypePostgreSQL:
+	case model.DatabaseTypePostgreSQL, model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar:
 		return fmt.Sprintf("SELECT i.indexname, a.attname, i.indexdef LIKE '%%UNIQUE%%' FROM pg_indexes i JOIN pg_attribute a ON a.attname = ANY(string_to_array(replace(regexp_replace(i.indexdef, '.*\\((.*)\\).*', '\\1'), '\"', ''), ', ')) WHERE i.tablename = '%s' AND i.schemaname = '%s'", escapeSQLStringLiteral(tableName), escapeSQLStringLiteral(schemaName))
 	default:
 		return fmt.Sprintf("SELECT index_name, column_name, not non_unique FROM information_schema.statistics WHERE table_name = '%s'", escapeSQLStringLiteral(tableName))
@@ -865,9 +865,9 @@ func (e *MetadataExtractor) getIndexQuery(dbType model.DatabaseType, tableName, 
 
 func (e *MetadataExtractor) getPrimaryKeyQuery(dbType model.DatabaseType, tableName, schemaName string) string {
 	switch dbType {
-	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB:
+	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeTiDB, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t:
 		return fmt.Sprintf("SELECT column_name FROM information_schema.key_column_usage WHERE table_name = '%s' AND constraint_name = 'PRIMARY'", escapeSQLStringLiteral(tableName))
-	case model.DatabaseTypePostgreSQL:
+	case model.DatabaseTypePostgreSQL, model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar:
 		return fmt.Sprintf("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE i.indrelid = %s::regclass AND i.indisprimary", postgresRegclassLiteral(schemaName, tableName))
 	default:
 		return fmt.Sprintf("SELECT column_name FROM information_schema.key_column_usage WHERE table_name = '%s' AND constraint_name LIKE '%%PRIMARY%%'", escapeSQLStringLiteral(tableName))
@@ -890,7 +890,7 @@ func (e *MetadataExtractor) scanTableRow(rows *sql.Rows, tableName, tableType *s
 
 func (e *MetadataExtractor) scanColumnRow(rows *sql.Rows, dbType model.DatabaseType, colName, colType *string, isNullable *bool, colDefault, colComment *sql.NullString) error {
 	switch dbType {
-	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeApacheDoris, model.DatabaseTypeStarRocks:
+	case model.DatabaseTypeMySQL, model.DatabaseTypeMariaDB, model.DatabaseTypeTiDB, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t, model.DatabaseTypeApacheDoris, model.DatabaseTypeStarRocks:
 		var field, typ, null, key, extra string
 		// SHOW COLUMNS reports NULL for columns without a default; scanning
 		// that into a plain string fails and dropped the whole row (#201

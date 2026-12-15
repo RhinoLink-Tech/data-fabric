@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Add separately opt-in hosted source-type and public IPv4 egress policies for the WorkBuddy onboarding gateway, retaining address, port and verified TLS checks. Vendor-protocol compatibility remains limited to the tested server profiles.
+- Allow an operator-provided, protected synthetic test-source catalog to provision tenant-scoped sample sources; the underlying credentials must independently enforce read-only access.
+
 ### Changed
 - Refresh the optional identity and data-source onboarding pages with a consistent, responsive layout; existing authentication, source management and authorization remain in place.
 - Prepare WorkBuddy Expert v1.0.4 to use the published online connector by default, with an explicit self-hosted build option. At merge time the new package had not been submitted to WorkBuddy or independently accepted by a user (#917).

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RhinoLink-Tech/data-fabric/internal/database/drivers/warehouses"
 	"github.com/RhinoLink-Tech/data-fabric/internal/database/readonly"
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
 	mysql "github.com/go-sql-driver/mysql"
@@ -31,9 +32,13 @@ func (p *FixedIPEgressPolicy) openRestrictedDatabase(source *model.DataSource, e
 	}
 	c := source.Config
 	if source.Type == model.DatabaseTypeClickHouse {
-		return openRestrictedClickHouse(c, p.caPEM)
+		return openRestrictedClickHouse(c, p.caPEM, enforceReadOnly)
 	}
-	if source.Type == model.DatabaseTypePostgreSQL || source.Type == model.DatabaseTypeOpenGauss {
+	if source.Type == model.DatabaseTypeTrino {
+		driver := warehouses.NewTrinoDriver()
+		return driver.Open(driver.BuildDSN(&c))
+	}
+	if RestrictedOnboardingProtocol(source.Type) == "postgresql" {
 		if postgresProbeDebugAtInit || os.Getenv("PQGO_DEBUG") == "1" {
 			return nil, fmt.Errorf("postgres debug not permitted")
 		}
@@ -101,8 +106,15 @@ func (p *FixedIPEgressPolicy) openRestrictedDatabase(source *model.DataSource, e
 	if err != nil {
 		return nil, err
 	}
-	// TiDB has no verified session initializer; use an operator-verified SELECT-only account.
-	if enforceReadOnly && readonly.ModeFor(source.Type) == readonly.ModeConnectorInit {
+	if source.Type == model.DatabaseTypeTiDB {
+		return sql.OpenDB(tiDBReadOnlyConnector{inner: connector}), nil
+	}
+	if enforceReadOnly {
+		if readonly.ModeFor(source.Type) != readonly.ModeConnectorInit {
+			// Wire compatibility alone does not establish that a server enforces
+			// the read-only session initializer. Fail closed for unverified types.
+			return nil, fmt.Errorf("%w: read-only session is unverified for this source type", ErrEgressDenied)
+		}
 		return sql.OpenDB(readonly.WrapMySQLConnector(connector)), nil
 	}
 	return sql.OpenDB(connector), nil

@@ -6,7 +6,7 @@ function make(pathname, storage, authenticated){
  const nodes={};for(const k of ['loading','error','success','form','login','result','test','save','update-tls-note'])nodes[k]={textContent:'',hidden:false,disabled:false,events:{},addEventListener(k,v){this.events[k]=v}};
  const fields={};for(const k of ['name','type','host','port','database','schema','username','password','ssl','sslMode','sslRootCert','tlsCA'])fields[k]={value:'',checked:false,events:{},addEventListener(k,v){this.events[k]=v}};
  fields.type.options=[{}];fields.type.appendChild=x=>fields.type.options.push(x);nodes.form.elements=fields;nodes.form.reportValidity=()=>true;
- const calls=[],loc={pathname,replace(v){this.replaced=v}},ctx={document:{getElementById:id=>nodes[id],createElement:()=>({})},location:loc,sessionStorage:storage,encodeURIComponent,
+ const calls=[],loc={pathname,replace(v){this.replaced=v}},ctx={document:{getElementById:id=>nodes[id],createElement:()=>({})},location:loc,sessionStorage:storage,encodeURIComponent,AbortController,setTimeout,clearTimeout,
  fetch:async(url,o)=>{calls.push([url,o]);if(url==='/onboarding/session')return authenticated?{ok:true,json:async()=>({authenticated:true,csrf_token:'csrf'})}:{ok:false,status:401};if(url==='/onboarding/source-types')return {ok:true,json:async()=>[{type:'mysql',name:'MySQL',enabled:true}]};return {ok:true,json:async()=>({connected:true,id:source})}}};
  vm.runInNewContext(src,ctx);return {nodes,fields,calls,loc};
 }

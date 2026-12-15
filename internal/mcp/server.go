@@ -847,9 +847,11 @@ func (m *MCPServer) handleListTables(ctx context.Context, request mcp.CallToolRe
 	var parameters []interface{}
 	dbType := dataSource.Type
 	switch dbType {
-	case "mysql", "mariadb":
+	case "mysql", "mariadb", "tidb", "oceanbase_mysql", "tdsql", "gbase_8t":
 		sql = "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()"
-	case "postgres", "postgresql":
+	case "clickhouse":
+		sql = "SELECT name AS table_name FROM system.tables WHERE database = currentDatabase()"
+	case "postgres", "postgresql", "opengauss", "gaussdb_postgres", "kingbasees", "oscar":
 		// PostgreSQL schema names are values, not SQL fragments. Keep the
 		// historical public default when no source schema is configured.
 		schema := dataSource.Config.Schema

@@ -55,6 +55,28 @@ func TestListTablesKeepsMySQLDiscoveryUnchanged(t *testing.T) {
 	}
 }
 
+func TestListTablesDiscoversTiDB(t *testing.T) {
+	tests := []struct {
+		typ  model.DatabaseType
+		want string
+	}{
+		{model.DatabaseTypeTiDB, "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()"},
+	}
+	for _, tc := range tests {
+		t.Run(string(tc.typ), func(t *testing.T) {
+			source := activeOwnedSource()
+			source.Type = tc.typ
+			query := &stubQueryService{}
+			server := NewMCPServer(query, describeTableRepo{source: source}, &stubTableDescriber{})
+			ctx, request := tablePolicyRequest(&security.Caller{UserID: "alice"}, "list_tables", map[string]any{"datasource_id": source.ID})
+			result, err := server.handleListTables(ctx, request)
+			if err != nil || result.IsError || query.captured == nil || query.captured.SQL != tc.want {
+				t.Fatalf("unexpected discovery: %+v, %v", result, err)
+			}
+		})
+	}
+}
+
 func TestListTablesUsesClickHouseSystemCatalog(t *testing.T) {
 	source := activeOwnedSource()
 	source.Type = model.DatabaseTypeClickHouse
