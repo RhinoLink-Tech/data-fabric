@@ -45,13 +45,13 @@ func loadSharedTestCatalog(path string, policy *database.FixedIPEgressPolicy) ([
 		return nil, errors.New("invalid shared test catalog")
 	}
 	keys, names := map[string]bool{}, map[string]bool{}
-	for _, e := range entries {
+	for i, e := range entries {
 		if e.Key == "" || len(e.Key) > 64 || strings.TrimSpace(e.Key) != e.Key || strings.TrimSpace(e.Name) != e.Name || e.Name == "" || len(e.Name) > 100 || !e.ReadOnly || keys[e.Key] || names[e.Name] || (e.Type != model.DatabaseTypeMySQL && e.Type != model.DatabaseTypeMariaDB && e.Type != model.DatabaseTypePostgreSQL && e.Type != model.DatabaseTypeTrino && e.Type != model.DatabaseTypeClickHouse && e.Type != model.DatabaseTypeTiDB) || e.Config.Database == "" || e.Config.Username == "" || (e.Config.Password == "" && e.Type != model.DatabaseTypeTrino) {
-			return nil, errors.New("invalid shared test catalog entry")
+			return nil, fmt.Errorf("invalid shared test catalog entry %d", i+1)
 		}
 		ds := &model.DataSource{Type: e.Type, Config: e.Config, Status: model.DataSourceStatusActive}
 		if policy == nil || policy.Check(ds) != nil {
-			return nil, errors.New("shared test catalog is outside egress policy")
+			return nil, fmt.Errorf("shared test catalog entry %d (%s) is outside egress policy", i+1, e.Type)
 		}
 		keys[e.Key], names[e.Name] = true, true
 	}

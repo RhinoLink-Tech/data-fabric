@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Add an offline candidate-image check for operator-managed WorkBuddy sample catalogs, using the same source policy as startup without contacting a database or identity provider.
 - Document HTTP 429 troubleshooting for remote MCP and the experimental SQLite Codex path, covering shared per-peer rate buckets, `Retry-After` retries, configuration references, and the distinction from generic transport errors (#944).
 - Add separately opt-in hosted source-type and public IPv4 egress policies for the WorkBuddy onboarding gateway, retaining address, port and verified TLS checks. Vendor-protocol compatibility remains limited to the tested server profiles.
 - Allow an operator-provided, protected synthetic test-source catalog to provision tenant-scoped sample sources; the underlying credentials must independently enforce read-only access.

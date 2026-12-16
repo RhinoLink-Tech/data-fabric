@@ -55,6 +55,17 @@ func main() {
 	if err := cfg.ValidateStartup(); err != nil {
 		log.Fatal("Invalid startup configuration: ", err)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "workbuddy-check-shared-catalog" {
+		if len(os.Args) != 2 {
+			log.Fatal("WorkBuddy shared catalog preflight takes no arguments")
+		}
+		count, err := checkWorkbuddySharedCatalog(cfg)
+		if err != nil {
+			log.Fatal("WorkBuddy shared catalog preflight: ", err)
+		}
+		fmt.Printf("Shared sample catalog passed policy validation (%d entries); connectivity and TLS certificates were not checked.\n", count)
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "workbuddy-seed-synthetic" {
 		if err := runWorkbuddySeed(cfg, os.Args[2:]); err != nil {
 			log.Fatal("WorkBuddy synthetic source: ", err)
