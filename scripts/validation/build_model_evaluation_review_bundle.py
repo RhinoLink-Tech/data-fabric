@@ -24,16 +24,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from model_evaluation_common import ROOT, SHA256_RE, TASK_ID_RE, read_json_object, sha256_file
 
-ROOT = Path(__file__).resolve().parents[2]
+
 ASSET_DIR = ROOT / "docs" / "validation" / "model-evaluation" / "v1"
 DEFAULT_CORPUS = ASSET_DIR / "task-corpus.json"
 DEFAULT_WORKSHEET = ASSET_DIR / "independent-review-worksheet.md"
 
 BUNDLE_SCHEMA_VERSION = 1
-TASK_ID_RE = re.compile(r"M\d{2}\Z")
 SAFE_IDENTIFIER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@+/-]{0,127}\Z")
-SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 IPV4_RE = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}\Z")
 
 IDENTITY_FIELDS = (
@@ -66,26 +65,17 @@ def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _canonical_json_bytes(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 def _read_json_record(path: Path) -> dict[str, Any]:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ReviewBundleError("cannot read a supplied JSON record") from exc
-    if not isinstance(value, dict):
-        raise ReviewBundleError("each supplied record must be a JSON object")
-    return value
+    return read_json_object(
+        path,
+        error=ReviewBundleError,
+        read_failed="cannot read a supplied JSON record",
+        not_object="each supplied record must be a JSON object",
+    )
 
 
 def _safe_identifier(value: Any, field: str) -> str | None:
@@ -210,7 +200,7 @@ def _sanitize_arm(role: str, record_path: Path, corpus_task_ids: list[str]) -> d
     return {
         "role": role,
         "declared_arm": arm,
-        "input_record_sha256": _sha256_file(record_path),
+        "input_record_sha256": sha256_file(record_path),
         "recorded_metadata": metadata,
         "missing_comparability_fields": missing_identity,
         "declared_task_ids": declared_task_ids,
@@ -286,7 +276,7 @@ def _write_private_file(path: Path, content: bytes) -> None:
 
 
 def _write_checksums(output_dir: Path) -> None:
-    lines = [f"{_sha256_file(output_dir / name)}  {name}\n" for name in BUNDLE_FILES]
+    lines = [f"{sha256_file(output_dir / name)}  {name}\n" for name in BUNDLE_FILES]
     _write_private_file(output_dir / "SHA256SUMS", "".join(lines).encode("utf-8"))
 
 
@@ -317,7 +307,7 @@ def build_review_bundle(
             "corpus_id": corpus_id,
             "corpus_version": corpus_version,
             "task_ids": task_ids,
-            "task_corpus_sha256": _sha256_file(corpus_path),
+            "task_corpus_sha256": sha256_file(corpus_path),
         },
         "arms": [candidate, baseline],
         "comparison": _comparison(candidate, baseline, task_ids),
@@ -362,7 +352,7 @@ def verify_review_bundle(output_dir: Path) -> dict[str, Any]:
             raise ReviewBundleError("review bundle checksum manifest is malformed")
         expected[match.group(2)] = match.group(1)
     for name in BUNDLE_FILES:
-        if expected.get(name) != _sha256_file(output_dir / name):
+        if expected.get(name) != sha256_file(output_dir / name):
             raise ReviewBundleError("review bundle checksum verification failed")
     try:
         bundle = json.loads((output_dir / "review-bundle.json").read_text(encoding="utf-8"))
@@ -383,7 +373,7 @@ def verify_review_bundle(output_dir: Path) -> dict[str, Any]:
     _safe_identifier(corpus.get("corpus_version"), "corpus_version")
     if not isinstance(corpus.get("task_corpus_sha256"), str) or not SHA256_RE.fullmatch(corpus["task_corpus_sha256"]):
         raise ReviewBundleError("review bundle corpus lacks a SHA-256 digest")
-    if corpus["task_corpus_sha256"] != _sha256_file(output_dir / "task-corpus.json"):
+    if corpus["task_corpus_sha256"] != sha256_file(output_dir / "task-corpus.json"):
         raise ReviewBundleError("review bundle corpus digest does not match its corpus file")
     if not isinstance(corpus.get("task_ids"), list) or not corpus["task_ids"] or not all(
         isinstance(task_id, str) and TASK_ID_RE.fullmatch(task_id) for task_id in corpus["task_ids"]

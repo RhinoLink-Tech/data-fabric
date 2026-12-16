@@ -8,15 +8,14 @@ an ad-hoc prompt or silently changed fixture.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
+from model_evaluation_common import ROOT, SHA256_RE, TASK_ID_RE, read_json_object, sha256_file
 
-ROOT = Path(__file__).resolve().parents[2]
+
 ASSET_DIR = ROOT / "docs" / "validation" / "model-evaluation" / "v1"
 CORPUS_PATH = ASSET_DIR / "task-corpus.json"
 MANIFEST_PATH = ASSET_DIR / "run-manifest.template.json"
@@ -56,22 +55,21 @@ class AssetValidationError(ValueError):
     """Raised when a checked-in evaluation asset is unsafe or incomplete."""
 
 
-def _load_json(path: Path) -> dict[str, Any]:
+def _asset_label(path: Path) -> str:
+    """Repo-relative label for diagnostics; fall back to the full path off-repo."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise AssetValidationError(f"Cannot read JSON asset {path.relative_to(ROOT)}: {exc}") from exc
-    if not isinstance(data, dict):
-        raise AssetValidationError(f"{path.relative_to(ROOT)} must contain a JSON object.")
-    return data
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def _load_json(path: Path) -> dict[str, Any]:
+    return read_json_object(
+        path,
+        error=AssetValidationError,
+        read_failed=f"Cannot read JSON asset {_asset_label(path)}",
+        not_object=f"{_asset_label(path)} must contain a JSON object.",
+    )
 
 
 def _walk_values(value: Any, path: str = "$"):
@@ -129,7 +127,7 @@ def validate_assets(root: Path = ROOT) -> list[str]:
         task_categories = task.get("categories")
         required_path = task.get("required_path")
         oracle = task.get("oracle")
-        if not isinstance(task_id, str) or not re.fullmatch(r"M\d{2}", task_id):
+        if not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id):
             raise AssetValidationError(f"task has invalid ID: {task_id!r}")
         if task_id in task_ids:
             raise AssetValidationError(f"duplicate task ID: {task_id}")
@@ -162,12 +160,12 @@ def validate_assets(root: Path = ROOT) -> list[str]:
     for relative_path, expected_hash in fixtures.items():
         if not isinstance(relative_path, str) or not isinstance(expected_hash, str):
             raise AssetValidationError("fixture file entries must be string paths and hashes.")
-        if not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
+        if not SHA256_RE.fullmatch(expected_hash):
             raise AssetValidationError(f"fixture hash for {relative_path} is not SHA-256.")
         fixture = root / relative_path
         if not fixture.is_file():
             raise AssetValidationError(f"frozen fixture is missing: {relative_path}")
-        actual_hash = _sha256(fixture)
+        actual_hash = sha256_file(fixture)
         if actual_hash != expected_hash:
             raise AssetValidationError(
                 f"frozen fixture changed: {relative_path} (expected {expected_hash}, got {actual_hash})"
