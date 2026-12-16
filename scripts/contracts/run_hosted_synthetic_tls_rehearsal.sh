@@ -107,23 +107,23 @@ tidb_ready=false
 for _ in $(seq 1 90); do
   if docker run --rm --pull never --network "container:$tidb" \
     --mount "type=bind,src=$dir,dst=/df-fixture,readonly" \
-    --entrypoint mysql mysql:8.4.13 --protocol=tcp --host=localhost --port=4000 --user=root \
+    --entrypoint mysql mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7 --protocol=tcp --host=localhost --port=4000 --user=root \
     --ssl-mode=VERIFY_IDENTITY --ssl-ca=/df-fixture/ca.crt -Nse 'SELECT 1' >/dev/null 2>&1; then tidb_ready=true; break; fi
   sleep 2
 done
 if [ "$tidb_ready" != true ]; then docker logs --tail 35 "$tidb"; echo 'isolated TiDB TLS readiness failed' >&2; exit 1; fi
 docker run --rm --pull never --network "container:$tidb" \
   --mount "type=bind,src=$dir,dst=/df-fixture,readonly" \
-  --entrypoint mysql mysql:8.4.13 --protocol=tcp --host=localhost --port=4000 --user=root \
+  --entrypoint mysql mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7 --protocol=tcp --host=localhost --port=4000 --user=root \
   --ssl-mode=VERIFY_IDENTITY --ssl-ca=/df-fixture/ca.crt -e "CREATE DATABASE data_fabric_contract; CREATE TABLE data_fabric_contract.browser_orders (id BIGINT PRIMARY KEY, status VARCHAR(16)); INSERT INTO data_fabric_contract.browser_orders VALUES (1,'shipped'),(2,'new'),(3,'shipped'); CREATE USER 'browser_reader'@'%' IDENTIFIED BY 'synthetic-reader-only'; GRANT SELECT ON data_fabric_contract.browser_orders TO 'browser_reader'@'%';"
 tidb_count=$(docker run --rm --pull never --network "container:$tidb" \
   --mount "type=bind,src=$dir,dst=/df-fixture,readonly" -e MYSQL_PWD=synthetic-reader-only \
-  --entrypoint mysql mysql:8.4.13 --protocol=tcp --host=localhost --port=4000 --user=browser_reader \
+  --entrypoint mysql mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7 --protocol=tcp --host=localhost --port=4000 --user=browser_reader \
   --ssl-mode=VERIFY_IDENTITY --ssl-ca=/df-fixture/ca.crt -Nse 'SELECT COUNT(*) FROM data_fabric_contract.browser_orders')
 test "$tidb_count" = 3
 if docker run --rm --pull never --network "container:$tidb" \
   --mount "type=bind,src=$dir,dst=/df-fixture,readonly" -e MYSQL_PWD=synthetic-reader-only \
-  --entrypoint mysql mysql:8.4.13 --protocol=tcp --host=localhost --port=4000 --user=browser_reader \
+  --entrypoint mysql mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7 --protocol=tcp --host=localhost --port=4000 --user=browser_reader \
   --ssl-mode=VERIFY_IDENTITY --ssl-ca=/df-fixture/ca.crt -e "INSERT INTO data_fabric_contract.browser_orders VALUES (4,'not-allowed')" >/dev/null 2>&1; then
   echo 'TiDB synthetic reader unexpectedly had INSERT privilege' >&2; exit 1
 fi

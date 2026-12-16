@@ -18,8 +18,8 @@ openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" -
 chmod 755 "$dir"
 chmod 644 "$dir/server.key" "$dir/server.pem" "$dir/ca.pem"
 password='SyntheT1c@:/?&=测试'
-docker run --rm -d --name "$pg" -p 127.0.0.1::5432 -v "$dir:/certs:ro" -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=synthetic --entrypoint sh postgres:17-alpine -c 'mkdir -p /tmp/dfcert; cp /certs/server.pem /certs/server.key /tmp/dfcert/; chown postgres:postgres /tmp/dfcert/*; chmod 600 /tmp/dfcert/server.key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/dfcert/server.pem -c ssl_key_file=/tmp/dfcert/server.key' >/dev/null
-docker run --rm -d --name "$my" -p 127.0.0.1::3306 -v "$dir:/certs:ro" -e MYSQL_ROOT_PASSWORD="$password" -e MYSQL_DATABASE=synthetic mysql:8.4.13 --ssl-ca=/certs/ca.pem --ssl-cert=/certs/server.pem --ssl-key=/certs/server.key --require_secure_transport=ON >/dev/null
+docker run --rm -d --name "$pg" -p 127.0.0.1::5432 -v "$dir:/certs:ro" -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=synthetic --entrypoint sh postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24 -c 'mkdir -p /tmp/dfcert; cp /certs/server.pem /certs/server.key /tmp/dfcert/; chown postgres:postgres /tmp/dfcert/*; chmod 600 /tmp/dfcert/server.key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/dfcert/server.pem -c ssl_key_file=/tmp/dfcert/server.key' >/dev/null
+docker run --rm -d --name "$my" -p 127.0.0.1::3306 -v "$dir:/certs:ro" -e MYSQL_ROOT_PASSWORD="$password" -e MYSQL_DATABASE=synthetic mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7 --ssl-ca=/certs/ca.pem --ssl-cert=/certs/server.pem --ssl-key=/certs/server.key --require_secure_transport=ON >/dev/null
 for i in $(seq 1 60); do
  if docker exec "$pg" pg_isready -U postgres -d synthetic >/dev/null 2>&1 && docker exec "$my" mysqladmin ping -h 127.0.0.1 -uroot -p"$password" --ssl-mode=REQUIRED >/dev/null 2>&1; then break; fi
  sleep 1

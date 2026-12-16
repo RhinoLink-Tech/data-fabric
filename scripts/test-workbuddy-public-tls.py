@@ -12,12 +12,12 @@ with tempfile.TemporaryDirectory(prefix='df-public-tls-') as tmp:
     run(['openssl','req','-newkey','rsa:2048','-nodes','-keyout',str(p/'server.key'),'-out',str(p/'server.csr'),'-subj','/CN=public-db.example.test'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     run(['openssl','x509','-req','-days','1','-in',str(p/'server.csr'),'-CA',str(p/'ca.crt'),'-CAkey',str(p/'ca.key'),'-CAcreateserial','-extfile',str(p/'extensions'),'-out',str(p/'server.crt')],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     envfile=p/'database.env';envfile.write_text('POSTGRES_PASSWORD='+password+'\nPOSTGRES_DB=synthetic\n');os.chmod(envfile,0o600)
-    uid=run(['docker','run','--rm','--pull=never','--network','none','--entrypoint','id','postgres:17-alpine','-u','postgres'],capture_output=True,text=True).stdout.strip()
+    uid=run(['docker','run','--rm','--pull=never','--network','none','--entrypoint','id','postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24','-u','postgres'],capture_output=True,text=True).stdout.strip()
     os.chmod(p/'server.key',0o600);os.chmod(p/'server.crt',0o644)
     run(['docker','run','--rm','--pull=never','--network','none','-u','0','-v',str(p)+':/certs','--entrypoint','chown','alpine:3.22',uid+':'+uid,'/certs/server.key'])
     try:
         run(['docker','network','create','--internal','--subnet','11.222.198.0/24',network],stdout=subprocess.DEVNULL)
-        run(['docker','run','-d','--pull=never','--name',container,'--network',network,'--ip','11.222.198.10','--env-file',str(envfile),'-v',str(p/'server.crt')+':/tmp/server.crt:ro','-v',str(p/'server.key')+':/tmp/server.key:ro','postgres:17-alpine','-c','ssl=on','-c','ssl_cert_file=/tmp/server.crt','-c','ssl_key_file=/tmp/server.key'],stdout=subprocess.DEVNULL)
+        run(['docker','run','-d','--pull=never','--name',container,'--network',network,'--ip','11.222.198.10','--env-file',str(envfile),'-v',str(p/'server.crt')+':/tmp/server.crt:ro','-v',str(p/'server.key')+':/tmp/server.key:ro','postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24','-c','ssl=on','-c','ssl_cert_file=/tmp/server.crt','-c','ssl_key_file=/tmp/server.key'],stdout=subprocess.DEVNULL)
         cmd=['docker','exec','-i',container,'psql','-U','postgres','-d','synthetic','-v','ON_ERROR_STOP=1']
         for _ in range(60):
             if subprocess.run(cmd,input='SELECT 1;',text=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:break

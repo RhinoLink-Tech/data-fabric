@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix="df-scoped-tls-") as td:
   ports=[]
   for label in ["good","bad"]:
    name="df-scoped-test-"+label+"-"+uuid.uuid4().hex[:8]; names.append(name)
-   run(["docker","run","--rm","-d","--name",name,"-p","[::1]::3306","-v",td+":/certs:ro","-e","MYSQL_ROOT_PASSWORD=synthetic-pass","-e","MYSQL_DATABASE=synthetic","mysql:8.4.13","--ssl-ca=/certs/ca.pem","--ssl-cert=/certs/"+label+".pem","--ssl-key=/certs/"+label+".key","--require_secure_transport=ON"])
+   run(["docker","run","--rm","-d","--name",name,"-p","[::1]::3306","-v",td+":/certs:ro","-e","MYSQL_ROOT_PASSWORD=synthetic-pass","-e","MYSQL_DATABASE=synthetic","mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7","--ssl-ca=/certs/ca.pem","--ssl-cert=/certs/"+label+".pem","--ssl-key=/certs/"+label+".key","--require_secure_transport=ON"])
    port=subprocess.check_output(["docker","port",name,"3306/tcp"],text=True).strip().rsplit(":",1)[1]; ports.append(port)
   for name in names:
    for i in range(90):
