@@ -46,6 +46,14 @@ func TestSessionContinuationLockUnlockWithoutHeldLockDoesNotBlock(t *testing.T) 
 
 	// Same for a Lock that was cancelled before acquiring: the caller may still
 	// release defensively in cleanup, and that release must return promptly.
+	// Re-acquire first so the gate is full: a pre-cancelled Lock against an
+	// EMPTY gate is a select tie (both the buffered send and <-ctx.Done() are
+	// ready) and may legitimately acquire — the lock only promises to abort a
+	// request that is actually WAITING. With the gate contended the cancelled
+	// ctx has only one ready case, deterministically context.Canceled.
+	if err := lock.Lock(context.Background()); err != nil {
+		t.Fatalf("re-acquire error = %v", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := lock.Lock(ctx); !errors.Is(err, context.Canceled) {
