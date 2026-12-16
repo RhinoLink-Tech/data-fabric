@@ -62,8 +62,8 @@ func (v *selfServiceValidator) ValidateMCPToken(ctx context.Context, raw string)
 
 // reconcileExistingSharedSources never creates a grant. The grant lock
 // serializes reconciliation with revocation and protects tenant ownership.
-func reconcileExistingSharedSources(ctx context.Context, db *gorm.DB, issuer, subject, tenant, auditKey string, shared func(context.Context, *gorm.DB) error) error {
-	if db == nil || len(strings.TrimSpace(auditKey)) < 32 || shared == nil {
+func reconcileExistingSharedSources(ctx context.Context, db *gorm.DB, issuer, subject, tenant, auditKey, catalogPath string, shared func(context.Context, *gorm.DB) error) error {
+	if db == nil || len(strings.TrimSpace(auditKey)) < 32 || strings.TrimSpace(catalogPath) == "" || shared == nil {
 		return onboarding.ErrUnavailable
 	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

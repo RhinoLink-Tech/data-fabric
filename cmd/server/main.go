@@ -645,7 +645,7 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 		}}
 		if sharedEnabled {
 			selfService.reconcile = func(ctx context.Context, subject, tenant string) error {
-				return reconcileExistingSharedSources(ctx, db, issuer, subject, tenant, auditKey, func(ctx context.Context, tx *gorm.DB) error {
+				return reconcileExistingSharedSources(ctx, db, issuer, subject, tenant, auditKey, sharedPath, func(ctx context.Context, tx *gorm.DB) error {
 					return provisionSharedTestSources(ctx, tx, vault, issuer, subject, tenant, auditKey, sharedCatalog)
 				})
 			}

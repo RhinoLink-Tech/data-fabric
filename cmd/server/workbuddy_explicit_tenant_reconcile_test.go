@@ -61,7 +61,7 @@ func TestExplicitSelfServiceTenantReconcilesExistingSharedSources(t *testing.T) 
 			})
 		}
 		v.reconcile = func(ctx context.Context, subject, tenant string) error {
-			return reconcileExistingSharedSources(ctx, db, issuer, subject, tenant, auditKey, func(ctx context.Context, tx *gorm.DB) error {
+			return reconcileExistingSharedSources(ctx, db, issuer, subject, tenant, auditKey, "synthetic.json", func(ctx context.Context, tx *gorm.DB) error {
 				return provisionSharedTestSources(ctx, tx, vault, issuer, subject, tenant, auditKey, catalog)
 			})
 		}
@@ -96,6 +96,18 @@ func TestExplicitSelfServiceTenantReconcilesExistingSharedSources(t *testing.T) 
 	bob, err = repo.GetByID(ctx, users[1].id)
 	if err != nil || !bob.Config.SSL || bob.ID != users[1].id || alice.ID != users[0].id {
 		t.Fatalf("stable IDs or bob migration: %v", err)
+	}
+	called := false
+	err = reconcileExistingSharedSources(ctx, db, issuer, "alice", users[0].tenant, auditKey, "", func(ctx context.Context, tx *gorm.DB) error {
+		called = true
+		return provisionSharedTestSources(ctx, tx, vault, issuer, "alice", users[0].tenant, auditKey, nil)
+	})
+	if err == nil || called {
+		t.Fatal("missing catalog triggered reconciliation")
+	}
+	alice, err = repo.GetByID(ctx, users[0].id)
+	if err != nil || alice.Status != model.DataSourceStatusActive || !alice.Config.SSL {
+		t.Fatal("missing catalog changed an existing source")
 	}
 	var auditBefore int64
 	if err = db.Table("audit_events").Count(&auditBefore).Error; err != nil {
