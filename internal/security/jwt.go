@@ -9,6 +9,15 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// tokenRealm binds every bearer token JWTManager mints or validates to the
+// data-fabric installation. Requiring both the issuer and the audience on
+// validation stops a token signed with the same shared secret for another
+// shared-secret realm from authenticating here.
+const (
+	tokenIssuer   = "data-fabric"
+	tokenAudience = "data-fabric"
+)
+
 // JWTManager manages JWT tokens
 type JWTManager struct {
 	secretKey     string
@@ -53,10 +62,11 @@ func (j *JWTManager) GenerateToken(userID, tenantID, username string, roles []st
 		Username: username,
 		Roles:    roles,
 		RegisteredClaims: jwt.RegisteredClaims{
+			Audience:  jwt.ClaimStrings{tokenAudience},
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(j.tokenDuration)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 			NotBefore: jwt.NewNumericDate(time.Now()),
-			Issuer:    "data-fabric",
+			Issuer:    tokenIssuer,
 			Subject:   userID,
 		},
 	}
@@ -73,7 +83,8 @@ func (j *JWTManager) ValidateToken(tokenString string) (*Claims, error) {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return []byte(j.secretKey), nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer(tokenIssuer),
+		jwt.WithAudience(tokenAudience), jwt.WithExpirationRequired())
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse token: %w", err)
@@ -116,10 +127,11 @@ func (j *JWTManager) RefreshToken(claims *Claims) (string, error) {
 		Username: claims.Username,
 		Roles:    claims.Roles,
 		RegisteredClaims: jwt.RegisteredClaims{
+			Audience:  jwt.ClaimStrings{tokenAudience},
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(j.tokenDuration)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 			NotBefore: jwt.NewNumericDate(time.Now()),
-			Issuer:    "data-fabric",
+			Issuer:    tokenIssuer,
 			Subject:   claims.UserID,
 		},
 	}

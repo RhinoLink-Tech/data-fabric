@@ -193,6 +193,7 @@ func TestManageableSourceToolOverAuthenticatedMCP(t *testing.T) {
 	for _, scope := range []string{"data-fabric.query", sourceManagementScope} {
 		claims := &security.Claims{UserID: "alice", TenantID: "tenant", Scope: scope, RegisteredClaims: jwt.RegisteredClaims{
 			Subject: "alice", ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+			Issuer: "data-fabric", Audience: jwt.ClaimStrings{"data-fabric"},
 		}}
 		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(signingKey))
 		if err != nil {
