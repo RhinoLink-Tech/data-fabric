@@ -545,6 +545,14 @@ func (ss *streamingService) FetchStreamChunk(ctx context.Context, streamID strin
 	return ss.fetchStreamChunk(ctx, streamID, batchSize, false)
 }
 
+// scanPointerPool recycles the transient column-scan buffer that fetchStreamChunk
+// fills with &row[i] pointers before each Scan (sweep E4). Every element is
+// overwritten before the next use, so stale pointers into previously-returned
+// rows are dropped on the next fill and no row memory is held past a Put.
+var scanPointerPool = sync.Pool{
+	New: func() any { return make([]interface{}, 0, 32) },
+}
+
 // fetchStreamChunk retains one lookahead row only for no-count sessions.
 func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID string, batchSize int, lookahead bool) (*StreamChunk, error) {
 	if ctx == nil {
@@ -597,6 +605,17 @@ func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID strin
 		_ = ss.closeStreamLocked(streamID, stream)
 		return nil, err
 	}
+	// One pooled scan buffer serves the whole batch (and the lookahead row):
+	// it is refilled with &row[i] before every Scan, so only the row
+	// destination itself needs a fresh allocation per row (sweep E4).
+	n := len(stream.Columns)
+	scanBuf := scanPointerPool.Get().([]interface{})
+	if cap(scanBuf) < n {
+		scanBuf = make([]interface{}, n)
+	}
+	scanBuf = scanBuf[:n]
+	defer scanPointerPool.Put(scanBuf)
+
 	var rows [][]interface{}
 	if lookahead && stream.pending != nil {
 		rows = append(rows, stream.pending)
@@ -615,12 +634,11 @@ func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID strin
 			break
 		}
 
-		row := make([]interface{}, len(stream.Columns))
-		rowPointers := make([]interface{}, len(row))
-		for i := range row {
-			rowPointers[i] = &row[i]
+		row := make([]interface{}, n)
+		for i := range scanBuf {
+			scanBuf[i] = &row[i]
 		}
-		if err := stream.Rows.Scan(rowPointers...); err != nil {
+		if err := stream.Rows.Scan(scanBuf...); err != nil {
 			_ = ss.closeStreamLocked(streamID, stream)
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -637,12 +655,11 @@ func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID strin
 			return nil, err
 		}
 		if stream.Rows.Next() {
-			pending := make([]interface{}, len(stream.Columns))
-			pointers := make([]interface{}, len(pending))
-			for i := range pending {
-				pointers[i] = &pending[i]
+			pending := make([]interface{}, n)
+			for i := range scanBuf {
+				scanBuf[i] = &pending[i]
 			}
-			if err := stream.Rows.Scan(pointers...); err != nil {
+			if err := stream.Rows.Scan(scanBuf...); err != nil {
 				_ = ss.closeStreamLocked(streamID, stream)
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
