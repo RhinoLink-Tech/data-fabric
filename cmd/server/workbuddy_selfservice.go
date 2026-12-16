@@ -21,6 +21,7 @@ type selfServiceValidator struct {
 	next      mcp.MCPTokenValidator
 	issuer    string
 	provision func(context.Context, string, string) error
+	reconcile func(context.Context, string, string) error
 }
 
 func (v *selfServiceValidator) ValidateMCPToken(ctx context.Context, raw string) (*security.Claims, error) {
@@ -28,20 +29,54 @@ func (v *selfServiceValidator) ValidateMCPToken(ctx context.Context, raw string)
 	if err != nil || claims == nil {
 		return nil, errors.New("token unavailable")
 	}
-	if claims.TenantID != "" {
+	verified := claims.Issuer == v.issuer && claims.Subject != "" && claims.UserID == claims.Subject && claims.EmailVerified
+	// Explicit enterprise tenants retain their existing authorization path.
+	// Only the deterministic self-service tenant may be reconciled here.
+	if claims.TenantID != "" && !verified {
 		return claims, nil
 	}
-	if claims.Issuer != v.issuer || claims.Subject == "" || claims.UserID != claims.Subject || !claims.EmailVerified {
+	if !verified {
 		return nil, errors.New("verified account required")
 	}
 	digest := sha256.Sum256([]byte(claims.Issuer + "\x00" + claims.Subject))
 	tenant := "t-" + hex.EncodeToString(digest[:16])
+	if claims.TenantID != "" {
+		if claims.TenantID != tenant || v.reconcile == nil {
+			return claims, nil
+		}
+		if err := v.reconcile(ctx, claims.Subject, tenant); err != nil {
+			return nil, errors.New("account setup unavailable")
+		}
+		return claims, nil
+	}
 	if err := v.provision(ctx, claims.Subject, tenant); err != nil {
 		return nil, errors.New("account setup unavailable")
 	}
 	result := *claims
 	result.TenantID = tenant
 	return &result, nil
+}
+
+// reconcileExistingSharedSources never creates a grant. The grant lock
+// serializes reconciliation with revocation and protects tenant ownership.
+func reconcileExistingSharedSources(ctx context.Context, db *gorm.DB, issuer, subject, tenant, auditKey string, shared func(context.Context, *gorm.DB) error) error {
+	if db == nil || len(strings.TrimSpace(auditKey)) < 32 || shared == nil {
+		return onboarding.ErrUnavailable
+	}
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := onboarding.LockAndVerifyGrant(ctx, tx, issuer, subject, subject, tenant); err != nil {
+			return onboarding.ErrUnavailable
+		}
+		if err := shared(ctx, tx); err != nil {
+			return onboarding.ErrUnavailable
+		}
+		audit, err := auditlog.NewStore(tx, auditKey, 90)
+		if err != nil {
+			return onboarding.ErrUnavailable
+		}
+		digest := sha256.Sum256([]byte(issuer + "\x00" + subject))
+		return audit.Record(ctx, auditlog.Event{ActorID: subject, TenantID: tenant, Transport: "mcp-http", Operation: "workbuddy.selfservice.reconcile", ReasonCode: "target:" + hex.EncodeToString(digest[:]), Decision: auditlog.DecisionAllow, Outcome: "success"})
+	})
 }
 
 // provisionSelfServiceGrant keeps source-owner validation, the grant and its

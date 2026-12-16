@@ -632,7 +632,7 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 		if err != nil {
 			return err
 		}
-		tokenValidator = &selfServiceValidator{next: trusted, issuer: issuer, provision: func(ctx context.Context, subject, tenant string) error {
+		selfService := &selfServiceValidator{next: trusted, issuer: issuer, provision: func(ctx context.Context, subject, tenant string) error {
 			return provisionSelfServiceGrant(ctx, db, issuer, subject, tenant, auditKey, func(ctx context.Context, tx *gorm.DB) error {
 				_, err := seedSyntheticForSubject(ctx, tx, vault, workbuddy.policy, issuer, subject, tenant, templateID, "self-service", auditKey)
 				return err
@@ -643,6 +643,14 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 				return provisionSharedTestSources(ctx, tx, vault, issuer, subject, tenant, auditKey, sharedCatalog)
 			})
 		}}
+		if sharedEnabled {
+			selfService.reconcile = func(ctx context.Context, subject, tenant string) error {
+				return reconcileExistingSharedSources(ctx, db, issuer, subject, tenant, auditKey, func(ctx context.Context, tx *gorm.DB) error {
+					return provisionSharedTestSources(ctx, tx, vault, issuer, subject, tenant, auditKey, sharedCatalog)
+				})
+			}
+		}
+		tokenValidator = selfService
 	}
 	if strings.TrimSpace(cfg.MCP.Transport) == config.MCPTransportStreamableHTTP {
 		// The remote entrance gets the same security budgets as the HTTP API:

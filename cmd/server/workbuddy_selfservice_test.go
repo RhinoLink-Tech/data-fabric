@@ -18,7 +18,7 @@ func (f selfServiceTestValidator) ValidateMCPToken(context.Context, string) (*se
 	return f.claims, f.err
 }
 
-func TestSelfServiceRequiresVerifiedIssuerAndNeverModifiesExistingTenant(t *testing.T) {
+func TestSelfServiceRequiresVerifiedIssuerAndLeavesUnrelatedTenantUnchanged(t *testing.T) {
 	original := &security.Claims{UserID: "alice", EmailVerified: true, RegisteredClaims: jwt.RegisteredClaims{Issuer: "https://issuer.example", Subject: "alice"}}
 	calls := 0
 	v := &selfServiceValidator{next: selfServiceTestValidator{claims: original}, issuer: "https://issuer.example", provision: func(_ context.Context, subject, tenant string) error {
@@ -69,5 +69,48 @@ func TestSelfServiceRequiresVerifiedIssuerAndNeverModifiesExistingTenant(t *test
 	v.provision = func(context.Context, string, string) error { return errors.New("unavailable") }
 	if _, err = v.ValidateMCPToken(context.Background(), "token"); err == nil {
 		t.Fatal("failed provisioning accepted")
+	}
+}
+
+func TestSelfServiceReconcilesOnlyItsOwnVerifiedExplicitTenant(t *testing.T) {
+	original := &security.Claims{UserID: "alice", EmailVerified: true, RegisteredClaims: jwt.RegisteredClaims{Issuer: "https://issuer.example", Subject: "alice"}}
+	calls := 0
+	v := &selfServiceValidator{next: selfServiceTestValidator{claims: original}, issuer: "https://issuer.example", provision: func(_ context.Context, subject, tenant string) error {
+		calls++
+		if subject != "alice" || tenant == "" {
+			t.Fatal("unexpected reconciliation identity")
+		}
+		return nil
+	}}
+	v.reconcile = v.provision
+	derived, err := v.ValidateMCPToken(context.Background(), "token")
+	if err != nil || calls != 1 {
+		t.Fatalf("initial provisioning: %v", err)
+	}
+	explicit := *original
+	explicit.TenantID = derived.TenantID
+	v.next = selfServiceTestValidator{claims: &explicit}
+	got, err := v.ValidateMCPToken(context.Background(), "token")
+	if err != nil || got.TenantID != derived.TenantID || calls != 2 || original.TenantID != "" {
+		t.Fatalf("explicit self-service tenant was not reconciled: %v", err)
+	}
+	for _, mutate := range []func(*security.Claims){
+		func(c *security.Claims) { c.TenantID = "enterprise" },
+		func(c *security.Claims) { c.EmailVerified = false },
+		func(c *security.Claims) { c.Issuer = "https://other.example" },
+		func(c *security.Claims) { c.UserID = "other" },
+	} {
+		c := explicit
+		mutate(&c)
+		v.next = selfServiceTestValidator{claims: &c}
+		got, err = v.ValidateMCPToken(context.Background(), "token")
+		if err != nil || got != &c || calls != 2 {
+			t.Fatal("unrelated explicit tenant changed or reconciled")
+		}
+	}
+	v.next = selfServiceTestValidator{claims: &explicit}
+	v.reconcile = func(context.Context, string, string) error { return errors.New("revoked") }
+	if _, err = v.ValidateMCPToken(context.Background(), "token"); err == nil {
+		t.Fatal("reconciliation failure accepted")
 	}
 }
