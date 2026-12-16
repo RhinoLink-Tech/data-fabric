@@ -39,6 +39,7 @@ type sharedMigrationPlan struct {
 }
 
 const maxSharedPlanRecords = 10000
+const maxSharedPlanConfigBytes = 65536
 
 var migrationPlanKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
@@ -250,9 +251,16 @@ func planSharedMigrationWithLimit(ctx context.Context, db *gorm.DB, vault *secur
 				// GORM's regular JSON decoder ignores unknown fields. Refuse to
 				// call a modeled comparison complete if a stored config carries
 				// fields this binary cannot interpret. Never log raw JSON.
+				var size sql.NullInt64
+				if err := tx.Raw("SELECT LENGTH(config) FROM data_sources WHERE id = ?", row.SourceID).Row().Scan(&size); err != nil || !size.Valid || size.Int64 < 2 || size.Int64 > maxSharedPlanConfigBytes {
+					return errors.New("unsupported source configuration")
+				}
 				var raw []byte
 				if err := tx.Raw("SELECT config FROM data_sources WHERE id = ?", row.SourceID).Row().Scan(&raw); err != nil {
 					return errors.New("source unavailable")
+				}
+				if len(raw) > maxSharedPlanConfigBytes {
+					return errors.New("unsupported source configuration")
 				}
 				if err := validateStoredPlanConfig(raw); err != nil {
 					return errors.New("unsupported source configuration")

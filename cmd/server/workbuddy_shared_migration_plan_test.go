@@ -111,7 +111,7 @@ func TestSharedMigrationPlanReadOnlyAndGrantClassification(t *testing.T) {
 }
 
 func TestSharedMigrationPlanRejectsDuplicateOrOrphanRegistry(t *testing.T) {
-	for _, mode := range []string{"duplicate", "orphan", "bad-id", "wrong-owner", "wrong-tenant", "db-error", "unknown-config-field", "additional-props", "case-only-key", "revoked-invalid-status", "null-config", "null-required", "missing-required"} {
+	for _, mode := range []string{"duplicate", "orphan", "bad-id", "wrong-owner", "wrong-tenant", "db-error", "unknown-config-field", "additional-props", "case-only-key", "revoked-invalid-status", "null-config", "null-required", "missing-required", "oversized-config"} {
 		t.Run(mode, func(t *testing.T) {
 			db, vault, catalog := migrationPlanFixture(t)
 			id := addMigrationFixture(t, db, vault, "alice", "tenant-alice", "sample")
@@ -191,6 +191,11 @@ func TestSharedMigrationPlanRejectsDuplicateOrOrphanRegistry(t *testing.T) {
 				}
 			case "null-config":
 				if err := db.Exec("UPDATE data_sources SET config = ? WHERE id = ?", "null", id).Error; err != nil {
+					t.Fatal(err)
+				}
+			case "oversized-config":
+				value := `{"host":"` + strings.Repeat("x", maxSharedPlanConfigBytes) + `","port":3306,"database":"sample","username":"reader","password":"synthetic","ssl":false}`
+				if err := db.Exec("UPDATE data_sources SET config = ? WHERE id = ?", value, id).Error; err != nil {
 					t.Fatal(err)
 				}
 			case "null-required", "missing-required":
