@@ -21,6 +21,15 @@ type Config struct {
 	SQLTranslation     SQLTranslationConfig              `mapstructure:"sql_translation"`
 	TableAuthorization security.TableAuthorizationConfig `mapstructure:"table_authorization"`
 	Audit              AuditConfig                       `mapstructure:"audit"`
+	CORS               CORSConfig                        `mapstructure:"cors"`
+}
+
+// CORSConfig configures cross-origin handling for the HTTP API.
+type CORSConfig struct {
+	// AllowedOrigins restricts Access-Control-Allow-Origin to an exact list
+	// instead of the historical wildcard. An empty list keeps the wildcard
+	// behavior so existing deployments are unaffected (S7).
+	AllowedOrigins []string `mapstructure:"allowed_origins"`
 }
 
 type RoutingConfig struct {

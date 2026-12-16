@@ -46,6 +46,59 @@ func TestCorsAllowsAndExposesCorrelationID(t *testing.T) {
 	}
 }
 
+// With an explicit allowlist the wildcard must not be sent (S7): an origin
+// outside the list gets no Access-Control-Allow-Origin at all, so the browser
+// refuses to read the response, and a listed origin gets its own value echoed
+// back with Vary: Origin so caches do not mix per-origin responses.
+func TestCorsAllowlistEchoesOnlyConfiguredOrigins(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	router.Use(Cors("https://app.example", "https://admin.example"))
+	router.GET("/resource", func(c *gin.Context) {
+		c.String(http.StatusOK, "ok")
+	})
+
+	req := func(method, origin string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "/resource", nil)
+		r.Header.Set("Origin", origin)
+		if method == http.MethodOptions {
+			r.Header.Set("Access-Control-Request-Method", http.MethodGet)
+			r.Header.Set("Access-Control-Request-Headers", "Authorization")
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, r)
+		return rec
+	}
+
+	for _, origin := range []string{"https://app.example", "https://admin.example"} {
+		for _, method := range []string{http.MethodOptions, http.MethodGet} {
+			rec := req(method, origin)
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != origin {
+				t.Errorf("%s from %s: Access-Control-Allow-Origin = %q, want echoed %q", method, origin, got, origin)
+			}
+			if got := rec.Header().Get("Vary"); !strings.Contains(got, "Origin") {
+				t.Errorf("%s from %s: Vary = %q, want it to contain Origin", method, origin, got)
+			}
+		}
+	}
+
+	for _, method := range []string{http.MethodOptions, http.MethodGet} {
+		rec := req(method, "https://evil.example")
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got == "*" || got == "https://evil.example" {
+			t.Errorf("%s from a disallowed origin: Access-Control-Allow-Origin = %q, want no header", method, got)
+		}
+	}
+
+	// A request without an Origin is same-origin or non-browser; the restricted
+	// mode must not bless it either.
+	rec := req(http.MethodGet, "")
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got == "*" {
+		t.Errorf("originless request got Access-Control-Allow-Origin = %q, want none", got)
+	}
+}
+
 func TestCors(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
