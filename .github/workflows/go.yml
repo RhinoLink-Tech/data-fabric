@@ -295,6 +295,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'postgres-version-contracts') }}
     name: PostgreSQL ${{ matrix.version }} driver contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -346,6 +347,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mysql-lts-contract') }}
     name: MySQL 8.4.13 driver contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_MYSQL_CONTRACT_HOST: 127.0.0.1
       DATA_FABRIC_MYSQL_CONTRACT_PORT: "3306"
@@ -392,6 +394,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mariadb-lts-contract') }}
     name: MariaDB 10.11.19 driver contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_MARIADB_CONTRACT_HOST: 127.0.0.1
       DATA_FABRIC_MARIADB_CONTRACT_PORT: "3306"
@@ -438,6 +441,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mariadb-114-contract') }}
     name: MariaDB 11.4.13 driver contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_MARIADB_CONTRACT_HOST: 127.0.0.1
       DATA_FABRIC_MARIADB_CONTRACT_PORT: "3306"
@@ -484,6 +488,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mariadb-123-contract') }}
     name: MariaDB 12.3.3 driver contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_MARIADB_CONTRACT_HOST: 127.0.0.1
       DATA_FABRIC_MARIADB_CONTRACT_PORT: "3306"
@@ -530,6 +535,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'hdfs-csv-contract') }}
     name: HDFS CSV, Avro, and Text Hadoop 3.5.0 live contracts
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -554,6 +560,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'hdfs-parquet-contract') }}
     name: HDFS Parquet and ORC Hadoop 3.5.0 live contracts
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -689,10 +696,13 @@ jobs:
         run: make build
 
   full-checks:
-    needs: contract-selection
+    needs:
+      - contract-selection
+      - fast-checks
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'full-checks') }}
     name: Full build and checks
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     env:
       DATA_FABRIC_POSTGRES_CONTRACT_DSN: postgres://data_fabric_contract:contract-test-only@localhost:5432/data_fabric_contract?sslmode=disable
       DATA_FABRIC_POSTGRES_EXPECTED_VERSION: "17.11"
@@ -858,26 +868,6 @@ jobs:
           python scripts/validation/validate_model_evaluation_assets.py
           python -m unittest discover -s scripts/validation -p "test_*model_evaluation*.py"
 
-      - name: Check formatting
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            mapfile -t files < <(git diff --name-only --diff-filter=ACMRT "$BASE_SHA"...HEAD -- '*.go')
-          else
-            mapfile -t files < <(git ls-files '*.go')
-          fi
-          if [ "${#files[@]}" -gt 0 ]; then
-            unformatted="$(gofmt -l "${files[@]}")"
-            if [ -n "$unformatted" ]; then
-              printf 'Go files need gofmt:\n%s\n' "$unformatted"
-              exit 1
-            fi
-          fi
-
-      - name: Run static analysis
-        run: go vet ./...
-
       - name: Verify PostgreSQL TLS certificate contract
         run: |
           set -o pipefail
@@ -904,12 +894,6 @@ jobs:
 
       - name: Run race-enabled core tests
         run: go test -race ./internal/database ./internal/service
-
-      - name: Build all packages
-        run: go build ./...
-
-      - name: Build public Makefile target
-        run: make build
 
       - name: Build container image
         run: docker build --tag data-fabric:ci .
@@ -943,6 +927,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mysql-tls-contract') }}
     name: MySQL TLS certificate contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -967,6 +952,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mysql-84-tls-contract') }}
     name: MySQL 8.4.13 TLS certificate contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -994,6 +980,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mariadb-tls-contract') }}
     name: MariaDB TLS certificate contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -1018,6 +1005,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mariadb-1011-tls-contract') }}
     name: MariaDB 10.11.19 TLS certificate contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_MARIADB_TLS_IMAGE: mariadb:10.11.19@sha256:d769e37960821dfdcf096954f6e7ac89f747e116c1bba98e48edd265dfc7deae
       DATA_FABRIC_MARIADB_TLS_EXPECTED_VERSION: "10.11.19"
@@ -1045,6 +1033,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mariadb-114-tls-contract') }}
     name: MariaDB 11.4.13 TLS certificate contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_MARIADB_TLS_IMAGE: mariadb:11.4.13@sha256:d1891ede5a559f1086f55053bb8cc1569b0298338c4d72d71725a7f74f6ba620
       DATA_FABRIC_MARIADB_TLS_EXPECTED_VERSION: "11.4.13"
@@ -1072,6 +1061,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'mariadb-123-tls-contract') }}
     name: MariaDB 12.3.3 TLS certificate contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_MARIADB_TLS_IMAGE: mariadb:12.3.3@sha256:d46e102fa8b9b72bfcdeb56f9dd538742092119dc8b11f31fe662605cd234cd9
       DATA_FABRIC_MARIADB_TLS_EXPECTED_VERSION: "12.3.3"
@@ -1099,6 +1089,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'tidb-tls-contract') }}
     name: TiDB TLS certificate contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -1123,6 +1114,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'opengauss-tls-contract') }}
     name: openGauss TLS certificate contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -1147,6 +1139,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'clickhouse-tls-contract') }}
     name: ClickHouse TLS certificate contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -1171,6 +1164,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'sqlserver-contract') }}
     name: SQL Server driver contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -1196,6 +1190,7 @@ jobs:
     name: MongoDB driver contract
     # MongoDB 8.0.34 cannot start on Linux kernels 6.19+; keep this contract on the Ubuntu 22.04 runner.
     runs-on: ubuntu-22.04
+    timeout-minutes: 25
     env:
       DATA_FABRIC_MONGODB_CONTRACT_HOST: 127.0.0.1
       DATA_FABRIC_MONGODB_CONTRACT_PORT: "27017"
@@ -1243,6 +1238,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'oracle-contract') }}
     name: Oracle driver contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_ORACLE_CONTRACT_HOST: 127.0.0.1
       DATA_FABRIC_ORACLE_CONTRACT_PORT: "1521"
@@ -1297,6 +1293,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 's3-csv-contract') }}
     name: S3 CSV driver contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -1321,6 +1318,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'minio-csv-contract') }}
     name: MinIO CSV, Parquet, JSON, Avro, ORC, Delta, and Iceberg driver contracts
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -1345,6 +1343,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'doris-contract') }}
     name: Apache Doris driver contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_DORIS_CONTRACT_HOST: 127.0.0.1
       DATA_FABRIC_DORIS_CONTRACT_PORT: "9030"
@@ -1386,6 +1385,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.contract-selection.outputs.selected_jobs || '[]'), 'starrocks-contract') }}
     name: StarRocks driver and metadata contract
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DATA_FABRIC_STARROCKS_CONTRACT_HOST: 127.0.0.1
       DATA_FABRIC_STARROCKS_CONTRACT_PORT: "9030"
