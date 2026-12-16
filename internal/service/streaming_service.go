@@ -579,24 +579,19 @@ func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID strin
 	}
 	stream.touch(time.Now())
 
-	watchStop := make(chan struct{})
-	watchDone := make(chan struct{})
 	if stream.CancelFunc != nil {
-		go func() {
-			defer close(watchDone)
-			select {
-			case <-ctx.Done():
-				stream.CancelFunc()
-			case <-watchStop:
-			}
-		}()
-	} else {
-		close(watchDone)
+		// Sweep E3: the former per-fetch watchdog goroutine (a goroutine per
+		// call, alive for the whole fetch even when the ctx was never cancelled)
+		// is replaced by a context.AfterFunc callback. AfterFunc spawns no
+		// goroutine until ctx is actually done, and stop() prevents a
+		// not-yet-started callback when the fetch winds down normally. A stop()
+		// returning false means the callback is already running (the ctx was
+		// cancelled concurrently); not joining is safe because the callback is
+		// exactly stream.CancelFunc — an idempotent cancel that touches no
+		// stream state, only the streamCtx it owns.
+		stop := context.AfterFunc(ctx, stream.CancelFunc)
+		defer stop()
 	}
-	defer func() {
-		close(watchStop)
-		<-watchDone
-	}()
 
 	if err := ctx.Err(); err != nil {
 		_ = ss.closeStreamLocked(streamID, stream)
