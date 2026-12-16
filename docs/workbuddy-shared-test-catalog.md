@@ -31,6 +31,47 @@ a private network. Do not assume a previously working plaintext catalog will
 work after an upgrade. Prepare and verify replacement endpoints before changing
 the running gateway; do not remove entries as a shortcut because removal can
 deactivate users' managed sample records.
+## Check a candidate before replacing the gateway
+
+Run the candidate image's `workbuddy-check-shared-catalog` command with the
+candidate deployment's configuration and the intended catalog mounted
+read-only. The command uses the same startup policy and catalog parser without
+opening a database or contacting the identity provider. It exits nonzero for
+an invalid catalog or policy. An incompatible entry is identified by its
+one-based index and supported source type, without printing its host,
+credentials or catalog contents. For this preflight an empty catalog is
+rejected: intentionally removing all samples requires a separate review.
+
+For example, with a protected environment file containing the candidate's
+non-secret server, MCP and WorkBuddy settings:
+
+```sh
+docker run --rm --network none \
+  --env-file /secure/candidate-nonsecret.env \
+  --mount type=bind,src=/secure/catalog.json,dst=/run/secrets/catalog.json,readonly \
+  -e DATA_FABRIC_WORKBUDDY_SHARED_TEST_CATALOG=/run/secrets/catalog.json \
+  --entrypoint /app/main "$CANDIDATE_IMAGE" workbuddy-check-shared-catalog
+```
+
+Use the same onboarding and self-service settings, source-type gates, allowed
+networks and ports, synthetic Trino pin, and public-address setting as the
+candidate gateway. If it uses an operator CA, also mount that CA read-only and
+set `DATA_FABRIC_WORKBUDDY_CA_FILE` to the mounted path. The catalog must have
+the same protection and be readable by the candidate image's user. A wrapper
+that supplies configuration at startup must provide the same effective values
+to this command. Do not place passwords in shell arguments or commit the
+environment file or catalog.
+
+This validates configuration and policy only: it does not test actual TLS
+handshakes, source connectivity, source account privileges, OIDC, database
+migrations, the self-service template ID, the credential vault, user access,
+or the deployment's rollback path. Verify those separately. Compare intended
+catalog keys with the currently deployed catalog in a private environment:
+this offline command does not read existing records and cannot detect removed
+entries. Removing catalog entries can deactivate already-provisioned samples.
+Before cutover, verify that the candidate image, effective configuration and
+protected catalog are the same ones that passed the check; a subsequent file
+or configuration change invalidates the result.
 
 On successful self-service provisioning, each identity receives its own
 metadata record. Removing an entry from the catalog causes its managed record
