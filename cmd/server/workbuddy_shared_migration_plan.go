@@ -42,6 +42,14 @@ const maxSharedPlanRecords = 10000
 
 var migrationPlanKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
+func sharedPlanTransactionOptions(db *gorm.DB) *sql.TxOptions {
+	options := &sql.TxOptions{ReadOnly: true}
+	if db.Dialector.Name() == "mysql" {
+		options.Isolation = sql.LevelRepeatableRead
+	}
+	return options
+}
+
 // This command cannot apply changes. It must not be used as a fence or as a
 // substitute for a separately protected and tested full-config snapshot.
 func runSharedMigrationPlan(cfg *config.Config, vault *security.CredentialVault, args []string) error {
@@ -61,9 +69,11 @@ func runSharedMigrationPlan(cfg *config.Config, vault *security.CredentialVault,
 			return errors.New("invalid plan arguments")
 		}
 	}
-	if cfg == nil || (cfg.Database.Driver != "" && !strings.EqualFold(cfg.Database.Driver, "mysql")) {
+	if cfg == nil || !cfg.MCP.Enabled || strings.TrimSpace(os.Getenv("DATA_FABRIC_WORKBUDDY_SELF_SERVICE")) != "true" || (cfg.Database.Driver != "" && !strings.EqualFold(cfg.Database.Driver, "mysql")) {
 		return errors.New("MySQL metadata required")
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	wb, err := readWorkbuddyConfig(cfg)
 	if err != nil || wb == nil {
 		return errors.New("isolated WorkBuddy onboarding required")
@@ -76,7 +86,7 @@ func runSharedMigrationPlan(cfg *config.Config, vault *security.CredentialVault,
 	if err != nil {
 		return errors.New("shared catalog unavailable or not accepted")
 	}
-	db, err := config.InitDatabase(cfg)
+	db, err := config.OpenPlanningDatabase(ctx, cfg)
 	if err != nil {
 		return errors.New("metadata unavailable")
 	}
@@ -86,8 +96,6 @@ func runSharedMigrationPlan(cfg *config.Config, vault *security.CredentialVault,
 		}
 	}()
 	db = db.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)})
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	plan, err := planSharedMigration(ctx, db, vault, cfg.MCP.OIDCIssuer, catalog, keys, *pageSize)
 	if err != nil {
 		return errors.New("migration plan blocked")
@@ -122,11 +130,16 @@ func planSharedMigrationWithLimit(ctx context.Context, db *gorm.DB, vault *secur
 		entries[e.Key] = e
 	}
 	selected := map[string]bool{}
+	foldedKeys := make(map[string]bool, len(keys))
+	foldedList := make([]string, 0, len(keys))
 	for _, key := range keys {
-		if !migrationPlanKey.MatchString(key) || selected[key] || entries[key].Key == "" {
+		folded := strings.ToLower(key)
+		if !migrationPlanKey.MatchString(key) || selected[key] || foldedKeys[folded] || entries[key].Key == "" || len(entries[key].Config.AdditionalProps) != 0 {
 			return result, errors.New("invalid selection")
 		}
 		selected[key] = true
+		foldedKeys[folded] = true
+		foldedList = append(foldedList, folded)
 	}
 	seen := map[string]bool{}
 	type registryIdentity struct{ tenant, owner, key string }
@@ -143,7 +156,7 @@ func planSharedMigrationWithLimit(ctx context.Context, db *gorm.DB, vault *secur
 		cursor := ""
 		for {
 			var rows []sharedTestSourceRecord
-			q := tx.Where("catalog_key IN ?", keys).Order("source_id ASC").Limit(pageSize)
+			q := tx.Where("LOWER(catalog_key) IN ?", foldedList).Order("source_id ASC").Limit(pageSize)
 			if cursor != "" {
 				q = q.Where("source_id > ?", cursor)
 			}
@@ -184,6 +197,9 @@ func planSharedMigrationWithLimit(ctx context.Context, db *gorm.DB, vault *secur
 				if err := decoder.Decode(&stored); err != nil {
 					return errors.New("unsupported source configuration")
 				}
+				if len(stored.AdditionalProps) != 0 {
+					return errors.New("unsupported source configuration")
+				}
 				var extra any
 				if err := decoder.Decode(&extra); err != io.EOF {
 					return errors.New("unsupported source configuration")
@@ -191,6 +207,9 @@ func planSharedMigrationWithLimit(ctx context.Context, db *gorm.DB, vault *secur
 				source, err := repo.GetByID(ctx, row.SourceID)
 				if err != nil || source.ID != row.SourceID || source.OwnerID != row.OwnerID || source.TenantID != row.TenantID || source.Type != entries[row.CatalogKey].Type || source.Name == "" {
 					return errors.New("source mismatch")
+				}
+				if source.Status != model.DataSourceStatusActive && source.Status != model.DataSourceStatusInactive {
+					return errors.New("source status unavailable")
 				}
 				grant, err := store.InspectGrantForMigration(ctx, issuer, row.OwnerID, row.OwnerID, row.TenantID)
 				if err != nil {
@@ -209,9 +228,6 @@ func planSharedMigrationWithLimit(ctx context.Context, db *gorm.DB, vault *secur
 						result.Inactive++
 						continue
 					}
-					if source.Status != model.DataSourceStatusActive {
-						return errors.New("source status unavailable")
-					}
 					if reflect.DeepEqual(source.Config, entries[row.CatalogKey].Config) {
 						result.Unchanged++
 					} else {
@@ -224,7 +240,7 @@ func planSharedMigrationWithLimit(ctx context.Context, db *gorm.DB, vault *secur
 			cursor = rows[len(rows)-1].SourceID
 		}
 		return nil
-	}, &sql.TxOptions{ReadOnly: true})
+	}, sharedPlanTransactionOptions(db))
 	if err != nil {
 		return sharedMigrationPlan{}, errors.New("migration plan unavailable")
 	}

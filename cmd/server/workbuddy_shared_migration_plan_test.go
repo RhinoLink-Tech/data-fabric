@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/RhinoLink-Tech/data-fabric/internal/config"
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
 	"github.com/RhinoLink-Tech/data-fabric/internal/repository"
 	"github.com/RhinoLink-Tech/data-fabric/internal/security"
@@ -110,7 +111,7 @@ func TestSharedMigrationPlanReadOnlyAndGrantClassification(t *testing.T) {
 }
 
 func TestSharedMigrationPlanRejectsDuplicateOrOrphanRegistry(t *testing.T) {
-	for _, mode := range []string{"duplicate", "orphan", "bad-id", "wrong-owner", "wrong-tenant", "db-error", "unknown-config-field"} {
+	for _, mode := range []string{"duplicate", "orphan", "bad-id", "wrong-owner", "wrong-tenant", "db-error", "unknown-config-field", "additional-props", "case-only-key", "revoked-invalid-status"} {
 		t.Run(mode, func(t *testing.T) {
 			db, vault, catalog := migrationPlanFixture(t)
 			id := addMigrationFixture(t, db, vault, "alice", "tenant-alice", "sample")
@@ -160,6 +161,34 @@ func TestSharedMigrationPlanRejectsDuplicateOrOrphanRegistry(t *testing.T) {
 				if err := db.Exec("UPDATE data_sources SET config = ? WHERE id = ?", string(encoded), id).Error; err != nil {
 					t.Fatal(err)
 				}
+			case "additional-props":
+				var raw string
+				if err := db.Table("data_sources").Select("config").Where("id = ?", id).Scan(&raw).Error; err != nil {
+					t.Fatal(err)
+				}
+				var value map[string]any
+				if err := json.Unmarshal([]byte(raw), &value); err != nil {
+					t.Fatal(err)
+				}
+				value["additionalProps"] = map[string]any{"nested": map[string]any{"unknown": "synthetic"}}
+				encoded, err := json.Marshal(value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Exec("UPDATE data_sources SET config = ? WHERE id = ?", string(encoded), id).Error; err != nil {
+					t.Fatal(err)
+				}
+			case "case-only-key":
+				if err := db.Model(&sharedTestSourceRecord{}).Where("source_id = ?", id).Update("catalog_key", "SAMPLE").Error; err != nil {
+					t.Fatal(err)
+				}
+			case "revoked-invalid-status":
+				if err := store.Revoke(context.Background(), "https://issuer.example", "alice"); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Exec("UPDATE data_sources SET status = ? WHERE id = ?", "error", id).Error; err != nil {
+					t.Fatal(err)
+				}
 			}
 			if _, err := planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, []string{"sample"}, 2); err == nil {
 				t.Fatal("unsafe registry or database error was accepted")
@@ -177,5 +206,30 @@ func TestSharedMigrationPlanRejectsApplyAndUnselectedKeys(t *testing.T) {
 		if _, err := planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, keys, 2); err == nil {
 			t.Fatal("invalid key selection accepted")
 		}
+	}
+	caseCatalog := append([]sharedTestEntry(nil), catalog...)
+	caseEntry := catalog[0]
+	caseEntry.Key = "SAMPLE"
+	caseCatalog = append(caseCatalog, caseEntry)
+	if _, err := planSharedMigration(context.Background(), db, vault, "https://issuer.example", caseCatalog, []string{"sample", "SAMPLE"}, 2); err == nil {
+		t.Fatal("case-folded selections accepted")
+	}
+	withProps := append([]sharedTestEntry(nil), catalog...)
+	withProps[0].Config.AdditionalProps = map[string]any{"synthetic": "value"}
+	if _, err := planSharedMigration(context.Background(), db, vault, "https://issuer.example", withProps, []string{"sample"}, 2); err == nil {
+		t.Fatal("target additional properties accepted")
+	}
+}
+
+func TestSharedMigrationPlanRejectsNonSelfServiceDeployment(t *testing.T) {
+	cfg := &config.Config{}
+	t.Setenv("DATA_FABRIC_WORKBUDDY_SELF_SERVICE", "true")
+	if err := runSharedMigrationPlan(cfg, nil, []string{"--keys=sample"}); err == nil {
+		t.Fatal("disabled MCP accepted")
+	}
+	cfg.MCP.Enabled = true
+	t.Setenv("DATA_FABRIC_WORKBUDDY_SELF_SERVICE", "false")
+	if err := runSharedMigrationPlan(cfg, nil, []string{"--keys=sample"}); err == nil {
+		t.Fatal("disabled self-service accepted")
 	}
 }

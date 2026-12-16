@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -64,6 +65,25 @@ func TestSharedMigrationPlanMySQLReadOnly(t *testing.T) {
 	if err == nil {
 		t.Fatal("MySQL did not enforce read-only transaction")
 	}
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var first, second string
+		if err := tx.Table("data_sources").Select("name").Where("id = ?", id).Scan(&first).Error; err != nil {
+			return err
+		}
+		if err := db.Exec("UPDATE data_sources SET name = 'synthetic-new' WHERE id = ?", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Table("data_sources").Select("name").Where("id = ?", id).Scan(&second).Error; err != nil {
+			return err
+		}
+		if first != "synthetic" || second != first {
+			return errors.New("read-only snapshot changed across concurrent update")
+		}
+		return nil
+	}, sharedPlanTransactionOptions(db))
+	if err != nil {
+		t.Fatal(err)
+	}
 	// A case-insensitive database collation must not hide duplicate registry keys.
 	if err = db.Exec("ALTER TABLE df_shared_test_sources MODIFY catalog_key varchar(64) COLLATE utf8mb4_general_ci NOT NULL").Error; err != nil {
 		t.Fatal(err)
@@ -73,5 +93,11 @@ func TestSharedMigrationPlanMySQLReadOnly(t *testing.T) {
 	}
 	if _, err = planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, []string{"sample"}, 1); err == nil {
 		t.Fatal("case-folded duplicate was accepted")
+	}
+	if err = db.Exec("ALTER TABLE df_shared_test_sources MODIFY catalog_key varchar(64) COLLATE utf8mb4_bin NOT NULL").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err = planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, []string{"sample"}, 1); err == nil {
+		t.Fatal("binary-collation case ambiguity was accepted")
 	}
 }
