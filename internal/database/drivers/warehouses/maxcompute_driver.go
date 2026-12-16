@@ -55,7 +55,7 @@ func (md *MaxComputeDriver) ValidateDSN(dsn string) error {
 	// Parse DSN and validate its format
 	parsedURL, err := url.Parse(dsn)
 	if err != nil {
-		return fmt.Errorf("invalid DSN format: %v", err)
+		return fmt.Errorf("invalid DSN format: %w", err)
 	}
 
 	// Check if it's using maxcompute scheme

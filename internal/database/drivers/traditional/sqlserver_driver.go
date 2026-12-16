@@ -162,7 +162,7 @@ func (sd *SQLServerDriver) Open(dsn string) (*sql.DB, error) {
 	// Use the mssql driver to connect to SQL Server
 	db, err := sql.Open("mssql", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to SQL Server: %v", err)
+		return nil, fmt.Errorf("failed to connect to SQL Server: %w", err)
 	}
 
 	return db, nil
@@ -275,7 +275,7 @@ func (sd *SQLServerDriver) TestConnection(db *sql.DB) error {
 	var result int
 	err := row.Scan(&result)
 	if err != nil {
-		return fmt.Errorf("failed to execute test query: %v", err)
+		return fmt.Errorf("failed to execute test query: %w", err)
 	}
 
 	if result != 1 {
