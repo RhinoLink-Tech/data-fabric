@@ -1,0 +1,77 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/RhinoLink-Tech/data-fabric/internal/model"
+	"github.com/RhinoLink-Tech/data-fabric/internal/security"
+	"github.com/RhinoLink-Tech/data-fabric/internal/security/onboarding"
+	"github.com/google/uuid"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
+)
+
+// Requires a disposable empty MySQL database, never production.
+func TestSharedMigrationPlanMySQLReadOnly(t *testing.T) {
+	dsn := os.Getenv("DF_SHARED_TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("isolated MySQL required")
+	}
+	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal("isolated MySQL unavailable")
+	}
+	if err = db.Exec("CREATE TABLE data_sources (id varchar(36) primary key, name varchar(255) not null, type varchar(50) not null, config json not null, status varchar(32), owner_id varchar(255) not null, tenant_id varchar(255) not null, shared_read_only tinyint(1) not null default 0, created_at datetime(3), updated_at datetime(3)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = onboarding.MigrateGrants(db); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.AutoMigrate(&sharedTestSourceRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	vault, err := security.NewCredentialVault([]byte(strings.Repeat("k", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := addMigrationFixture(t, db, vault, "alice", "tenant-alice", "sample")
+	store, err := onboarding.NewGrantStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Provision(context.Background(), "https://issuer.example", "alice", "alice", "tenant-alice"); err != nil {
+		t.Fatal(err)
+	}
+	catalog := []sharedTestEntry{{Key: "sample", Name: "Sample", Type: model.DatabaseTypeMySQL, ReadOnly: true, Config: model.DataSourceConfig{Host: "10.2.0.1", Port: 3306, Database: "sample", Username: "reader", Password: "synthetic", SSL: true, TLSServerName: "sample.example"}}}
+	var before, after string
+	if err = db.Table("data_sources").Select("config").Where("id = ?", id).Scan(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, []string{"sample"}, 1)
+	if err != nil || plan.Scanned != 1 || plan.WouldUpdate != 1 || plan.Blocked {
+		t.Fatalf("unexpected plan: %+v, %v", plan, err)
+	}
+	if err = db.Table("data_sources").Select("config").Where("id = ?", id).Scan(&after).Error; err != nil || before != after {
+		t.Fatal("dry run changed source")
+	}
+	err = db.Transaction(func(tx *gorm.DB) error {
+		return tx.Exec("UPDATE data_sources SET name = 'changed' WHERE id = ?", id).Error
+	}, &sql.TxOptions{ReadOnly: true})
+	if err == nil {
+		t.Fatal("MySQL did not enforce read-only transaction")
+	}
+	// A case-insensitive database collation must not hide duplicate registry keys.
+	if err = db.Exec("ALTER TABLE df_shared_test_sources MODIFY catalog_key varchar(64) COLLATE utf8mb4_general_ci NOT NULL").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Create(&sharedTestSourceRecord{SourceID: uuid.NewString(), OwnerID: "alice", TenantID: "tenant-alice", CatalogKey: "SAMPLE"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err = planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, []string{"sample"}, 1); err == nil {
+		t.Fatal("case-folded duplicate was accepted")
+	}
+}
