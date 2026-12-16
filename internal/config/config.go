@@ -52,6 +52,12 @@ func (c RoutingConfig) DrainTimeout() time.Duration {
 type AuditConfig struct {
 	Enabled       bool `mapstructure:"enabled"`
 	RetentionDays int  `mapstructure:"retention_days"`
+	// FingerprintSecret keys the HMAC digests written into audit_events. It is
+	// separate from the JWT secret so rotating/regenerating one does not
+	// invalidate the other's stored material. An empty value falls back to the
+	// historical behavior of reusing the JWT secret so digest values stay
+	// stable for existing deployments on upgrade (S3).
+	FingerprintSecret string `mapstructure:"fingerprint_secret"`
 }
 
 type ServerConfig struct {

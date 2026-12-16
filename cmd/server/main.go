@@ -37,6 +37,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// auditQueueSize bounds the REST audit write queue in memory; when the metadata
+// database lags behind request throughput, request completion pauses instead of
+// accumulating events without limit.
+const auditQueueSize = 1024
+
 func main() {
 	// Offline administrative snapshots do not require a running server or its
 	// identity secrets. They are available only in the experimental build.
@@ -304,6 +309,21 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 		tablePolicyController = controller.NewTablePolicyController(tablePolicyManager)
 	}
 
+	// Audit events are persisted off the REST request path (S2). The recorder
+	// backs onto a bounded queue drained by a worker, so a slow metadata
+	// database never delays an HTTP response. The drain is registered after
+	// closeGatewayResources (line 224) so LIFO ordering flushes queued events
+	// before the database closes. MCP keeps a synchronous recorder; its writes
+	// report directly to the caller instead of being deferred.
+	var auditRecorder auditlog.Recorder = auditStore
+	flushAuditRecorder := func() {}
+	if auditStore != nil {
+		recorder := auditlog.NewAsyncRecorder(auditStore, auditQueueSize)
+		auditRecorder = recorder
+		flushAuditRecorder = recorder.Close
+	}
+	defer flushAuditRecorder()
+
 	// Create Gin router
 	router := newRouter(routerDeps{
 		cfg:                      cfg,
@@ -315,7 +335,7 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 		databaseController:       databaseController,
 		sqlTranslationController: sqlTranslationController,
 		auditController:          auditController,
-		auditRecorder:            auditStore,
+		auditRecorder:            auditRecorder,
 		tableAuthorizer:          tableAuthorizer,
 		tablePolicyController:    tablePolicyController,
 		queryOwner:               queryOwner,
@@ -378,6 +398,21 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 // narrow interface keeps the helper testable without a live gorm instance.
 type metadataDB interface{ DB() (*sql.DB, error) }
 
+// auditFingerprintSecret selects the key used to HMAC audit query fingerprints
+// (S3). A dedicated audit.fingerprint_secret wins over the JWT secret so the
+// two keys rotate independently; an unset or blank value falls back to the
+// historical reuse of the JWT secret, keeping digest values stable for existing
+// deployments on upgrade.
+func auditFingerprintSecret(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	if key := strings.TrimSpace(cfg.Audit.FingerprintSecret); key != "" {
+		return key
+	}
+	return strings.TrimSpace(cfg.Security.JWTSecret)
+}
+
 func initializeAuditStore(db *gorm.DB, cfg *config.Config) (*auditlog.Store, error) {
 	if cfg == nil || !cfg.Audit.Enabled {
 		return nil, nil
@@ -385,7 +420,7 @@ func initializeAuditStore(db *gorm.DB, cfg *config.Config) (*auditlog.Store, err
 	if err := auditlog.Migrate(db); err != nil {
 		return nil, fmt.Errorf("audit schema migration failed: %w", err)
 	}
-	store, err := auditlog.NewStore(db, cfg.Security.JWTSecret, cfg.Audit.RetentionDays)
+	store, err := auditlog.NewStore(db, auditFingerprintSecret(cfg), cfg.Audit.RetentionDays)
 	if err != nil {
 		return nil, err
 	}
