@@ -63,6 +63,8 @@ docker compose --project-name data-fabric-sqlite down
   curl -sS --cacert "$PWD/tls/tls.crt" https://localhost:8443/mcp -o /dev/null -w '%{http_code}\n'
   ```
 
+- **限流（HTTP 429）：**短时间内的握手和工具调用（包括多个本机客户端）可能耗尽默认的对端地址限流桶（每分钟 60 次请求、突发额度 10 次）。网关返回 HTTP `429`，响应头 `Retry-After` 给出建议等待秒数；请至少等待该时间后再重试。部分 Codex 0.177.4 握手在初始化收到 `429` 时会显示为泛化的传输关闭错误，因此应先在客户端或网关输出中确认 `429`，不要把泛化传输错误直接当作限流。可按[安全配置](../configuration.md#security-configuration)设置 `security.rate_limit_per_minute` 和 `security.rate_limit_burst`；不要通过关闭认证、TLS 验证或限流来绕过突发限制。单独的 `503` 与 `error: service_busy` 是并发上限，不是速率限制。
+
 [客户端观察记录](sqlite-codex-acceptance-zh.md)包含一次上游模型重试导致令牌过期和一次 WSL 回环失败；这些现象不代表所有客户端或网络。
 
 ## 合成 OIDC 运行时验收

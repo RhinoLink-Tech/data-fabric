@@ -155,4 +155,23 @@ python3 ../../scripts/mcp/onboard.py doctor \
 
 `doctor` 发现初始化、keyring、OIDC、TLS、Compose 或 parser 问题时，按错误项中的配置名修复，再运行一次。不要通过重置元数据库或替换 keyring 来“修复”已有安装：换 key 可能使已保存来源凭据无法解密。当前 profile 的加密备份、校验和新项目恢复步骤见[备份与恢复操作手册](operations/mcp-profile-backup-recovery-zh.md)（[English](operations/mcp-profile-backup-recovery.md)）；版本升级边界见[升级指南](upgrading-v1.2.0.md)与 [MySQL 升级演练](operations/mysql-upgrade-rehearsal.md)。
 
+## 速率限制与 HTTP 429
+
+远程 MCP 入口会在 OIDC 认证之前按对端地址执行令牌桶限流。默认值为每分钟
+60 次请求、突发额度 10 次，键为传输层对端地址；可通过
+`security.rate_limit_per_minute` 和 `security.rate_limit_burst`（环境变量
+`SECURITY_RATE_LIMIT_PER_MINUTE`、`SECURITY_RATE_LIMIT_BURST`）配置，字段说明见[安全配置](configuration.md#security-configuration)。实际部署可能使用不同配置，请以自身配置的 `security` 段落为准，不要把默认值当作当前值。
+
+同一对端地址后的多个客户端共用一个限流桶。例如，同一 NAT 或代理地址上的多个会话、握手和工具调用会共同消耗该额度；网关按传输层对端地址分桶，不按令牌或客户端会话分桶。
+
+桶耗尽时，MCP 端点返回 HTTP `429`，响应头 `Retry-After` 给出建议等待秒数（默认每分钟 60 次时每秒恢复一个令牌），响应体 JSON 的 `error` 为 `rate_limit_exceeded`。请至少等待 `Retry-After` 指示的时间再重试；连续重连握手或并发工具调用可能再次耗尽突发额度。
+
+并发上限（`mcp.max_concurrent_requests`，默认 64）是另一项限制：超出时返回 HTTP `503`、`Retry-After: 1` 和 `error: service_busy`，而不是 `429`。
+
+排查疑似限流时：
+
+- **先确认状态再判断为限流。** 在客户端输出或网关诊断中确认出现 HTTP `429` 或上述 JSON 错误。部分 Codex 0.177.4 握手在初始化收到 `429` 时会显示为泛化的传输关闭错误；泛化传输错误也可能是 TLS 信任、令牌过期或缺失、服务不可达等其他原因。
+- **查看不含敏感信息的服务端或入口诊断。** 可使用请求状态计数或网关自身日志；不要在 Issue 中粘贴原始日志、`.env`、令牌或含凭据的配置。
+- **等待后用同一身份重试。** 不要关闭限流、认证或 TLS 验证，也不要为了掩盖客户端紧密重试而调高限流值。
+
 该 profile 当前是单机、MySQL 元数据库和 MySQL sample source。它不证明外部团队采用、生产可用性或商业购买意愿；这些仍须分别验证。

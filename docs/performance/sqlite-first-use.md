@@ -71,6 +71,8 @@ Run these checks from `deploy/sqlite`; use your configured project name and port
   curl -sS --cacert "$PWD/tls/tls.crt" https://localhost:8443/mcp -o /dev/null -w '%{http_code}\n'
   ```
 
+- **Rate limited (HTTP 429):** a quick burst of MCP requests, including handshakes and tool calls from several local clients, can exhaust the default per-peer bucket (60 requests per minute, burst 10). The gateway returns HTTP `429` with a `Retry-After` header in seconds; wait at least that long before retrying. Some Codex 0.177.4 handshakes show a generic transport-closed error when initialization receives `429`, so confirm a `429` in client or gateway output before attributing a generic transport error to throttling. Configure `security.rate_limit_per_minute` and `security.rate_limit_burst` as described in [Security Configuration](../configuration.md#security-configuration); do not disable authentication, TLS verification or the limits to work around a burst. A separate `503` with `error: service_busy` is the in-flight concurrency cap, not the rate limit.
+
 The [client observation](sqlite-codex-acceptance.md) includes a token that expired during upstream model retries and a WSL loopback failure. Neither is evidence that every client or network behaves the same way.
 
 ## Synthetic OIDC runtime acceptance
