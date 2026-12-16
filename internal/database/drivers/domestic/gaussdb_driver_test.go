@@ -206,7 +206,7 @@ func TestGaussDBBuildDSNFromConfig(t *testing.T) {
 	}
 
 	dsn := d.BuildDSN(cfg) // must not panic
-	if !strings.Contains(dsn, "host=gauss port=8000 dbname=prod user=app password=secret") {
+	if !strings.Contains(dsn, "host='gauss' port=8000 dbname='prod' user='app' password='secret'") {
 		t.Errorf("BuildDSN(cfg) = %q, want values sourced from the passed config", dsn)
 	}
 	if !strings.Contains(dsn, "sslmode=disable") {

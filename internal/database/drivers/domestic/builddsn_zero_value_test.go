@@ -34,7 +34,7 @@ func TestTDSQLBuildDSNFromConfig(t *testing.T) {
 func TestOscarBuildDSNFromConfig(t *testing.T) {
 	d := &OscarDriver{}
 	dsn := d.BuildDSN(bootstrapConfig()) // must not panic
-	if !strings.Contains(dsn, "host=host port=3306 dbname=prod user=app password=secret") {
+	if !strings.Contains(dsn, "host='host' port=3306 dbname='prod' user='app' password='secret'") {
 		t.Errorf("BuildDSN(cfg) = %q, want DSN sourced from the passed config", dsn)
 	}
 	if !strings.Contains(dsn, "client_encoding=UTF8") {
@@ -45,7 +45,7 @@ func TestOscarBuildDSNFromConfig(t *testing.T) {
 func TestKingbaseesBuildDSNFromConfig(t *testing.T) {
 	d := &KingbaseESDriver{}
 	dsn := d.BuildDSN(bootstrapConfig()) // must not panic
-	if !strings.Contains(dsn, "host=host port=3306 dbname=prod user=app password=secret") {
+	if !strings.Contains(dsn, "host='host' port=3306 dbname='prod' user='app' password='secret'") {
 		t.Errorf("BuildDSN(cfg) = %q, want DSN sourced from the passed config", dsn)
 	}
 	if !strings.Contains(dsn, "sslmode=disable") {

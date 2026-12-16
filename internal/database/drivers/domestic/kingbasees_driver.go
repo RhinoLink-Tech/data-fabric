@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/RhinoLink-Tech/data-fabric/internal/database/drivers"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,12 +102,18 @@ func (d *KingbaseESDriver) BuildDSN(config *model.DataSourceConfig) string {
 		sslMode = d.config.SSLMode
 	}
 
-	dsn := fmt.Sprintf("host=%s port=%d dbname=%s user=%s password=%s sslmode=%s",
-		config.Host, config.Port, config.Database, config.Username, config.Password, sslMode)
+	// User-supplied values are single-quoted and backslash-escaped; see the
+	// gaussdb BuildDSN note (sweep D2).
+	dsn := "host=" + quoteDSNValue(config.Host) +
+		" port=" + strconv.Itoa(config.Port) +
+		" dbname=" + quoteDSNValue(config.Database) +
+		" user=" + quoteDSNValue(config.Username) +
+		" password=" + quoteDSNValue(config.Password) +
+		" sslmode=" + sslMode
 
 	// Add schema if specified
 	if d.config != nil && d.config.Schema != "" {
-		dsn += " search_path=" + d.config.Schema
+		dsn += " search_path=" + quoteDSNValue(d.config.Schema)
 	}
 
 	return dsn

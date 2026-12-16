@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/RhinoLink-Tech/data-fabric/internal/database/drivers"
+	"strconv"
 	"strings"
 	"time"
 
@@ -104,13 +105,21 @@ func (d *GaussDBDriver) BuildDSN(config *model.DataSourceConfig) string {
 		sslMode = d.config.SSLMode
 	}
 
-	dsn := fmt.Sprintf("host=%s port=%d dbname=%s user=%s password=%s sslmode=%s",
-		config.Host, config.Port, config.Database, config.Username, config.Password, sslMode)
+	// User-supplied values are single-quoted and backslash-escaped; libpq splits
+	// an unquoted conninfo value at whitespace, so a password, host, database or
+	// user containing a space or an apostrophe is otherwise truncated or
+	// mis-parsed (sweep D2).
+	dsn := "host=" + quoteDSNValue(config.Host) +
+		" port=" + strconv.Itoa(config.Port) +
+		" dbname=" + quoteDSNValue(config.Database) +
+		" user=" + quoteDSNValue(config.Username) +
+		" password=" + quoteDSNValue(config.Password) +
+		" sslmode=" + sslMode
 
 	// Add fallback hosts for HA
 	if d.config != nil && d.config.EnableHA && len(d.config.StandbyNodes) > 0 {
 		for _, node := range d.config.StandbyNodes {
-			dsn += " host=" + node
+			dsn += " host=" + quoteDSNValue(node)
 		}
 	}
 
@@ -265,8 +274,12 @@ func (d *GaussDBDriver) SwitchToStandby(ctx context.Context, db *sql.DB) (*sql.D
 
 	// Open connection to first standby node.
 	standbyHost := d.config.StandbyNodes[0]
-	dsn := fmt.Sprintf("host=%s port=%d dbname=%s user=%s password=%s",
-		standbyHost, d.config.Port, d.config.Database, d.config.Username, d.config.Password)
+	// User-supplied values are quoted/escaped (sweep D2); see BuildDSN.
+	dsn := "host=" + quoteDSNValue(standbyHost) +
+		" port=" + strconv.Itoa(d.config.Port) +
+		" dbname=" + quoteDSNValue(d.config.Database) +
+		" user=" + quoteDSNValue(d.config.Username) +
+		" password=" + quoteDSNValue(d.config.Password)
 
 	standby, err := d.Open(dsn)
 	if err != nil {

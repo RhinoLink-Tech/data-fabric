@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 )
 
 // GaussDBHAManager handles GaussDB high availability features
@@ -89,9 +90,13 @@ func (m *GaussDBHAManager) SetupStreamingReplication(ctx context.Context, primar
 		return fmt.Errorf("failed to create publication: %w", err)
 	}
 
-	// Create subscription on standby
-	subSQL := fmt.Sprintf("CREATE SUBSCRIPTION gaussdb_sub CONNECTION 'host=%s user=%s' PUBLICATION gaussdb_pub",
-		m.driver.config.Host, replicationUser)
+	// Create subscription on standby. The CONNECTION value carries quoted,
+	// SQL-literal-escaped conninfo so a host or replication user with a space or
+	// an apostrophe cannot truncate the conninfo or break out of the literal
+	// (sweep D2).
+	subSQL := "CREATE SUBSCRIPTION gaussdb_sub CONNECTION '" +
+		subscriptionConninfo(m.driver.config.Host, replicationUser) +
+		"' PUBLICATION gaussdb_pub"
 	_, err = standbyDB.ExecContext(ctx, subSQL)
 	if err != nil {
 		return fmt.Errorf("failed to create subscription: %w", err)
@@ -147,12 +152,18 @@ func (m *GaussDBHAManager) IsHealthy(ctx context.Context, db *sql.DB) (bool, err
 
 // BuildConnectionFailover builds a connection string with failover support
 func (m *GaussDBHAManager) BuildConnectionFailover(config *GaussDBConfig) string {
-	dsn := fmt.Sprintf("host=%s port=%d dbname=%s user=%s password=%s",
-		config.Host, config.Port, config.Database, config.Username, config.Password)
+	// User-supplied values are single-quoted and backslash-escaped so a host or
+	// password with a space or an apostrophe survives the libpq conninfo parse
+	// (sweep D2).
+	dsn := "host=" + quoteDSNValue(config.Host) +
+		" port=" + strconv.Itoa(config.Port) +
+		" dbname=" + quoteDSNValue(config.Database) +
+		" user=" + quoteDSNValue(config.Username) +
+		" password=" + quoteDSNValue(config.Password)
 
 	// Add standby hosts for failover
 	for _, standby := range config.StandbyNodes {
-		dsn += " host=" + standby
+		dsn += " host=" + quoteDSNValue(standby)
 	}
 
 	dsn += " target_session_attrs=read-write"
