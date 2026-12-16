@@ -284,7 +284,8 @@ func (m *MCPServer) addTool(name string, tool mcp.Tool, handler server.ToolHandl
 		if f, ok := recorder.(interface{ Fingerprint(string) string }); ok {
 			fingerprint = f.Fingerprint(query)
 		}
-		result, err := handler(ctx, request)
+		handlerCtx, rowsHolder := prepareRowsReturned(ctx)
+		result, err := handler(handlerCtx, request)
 		tables = append(tables, auditlog.CapturedTables(ctx)...)
 		decision, outcome, reason := auditlog.DecisionAllow, "success", "tool_completed"
 		if capturedDecision, capturedReason := auditlog.CapturedDecision(ctx); capturedDecision != "" {
@@ -314,7 +315,7 @@ func (m *MCPServer) addTool(name string, tool mcp.Tool, handler server.ToolHandl
 			Tables: tables, QueryFingerprint: fingerprint,
 			PolicyRevision: security.PolicyRevisionFromContext(ctx), Decision: decision, ReasonCode: reason,
 			Outcome: outcome, DurationMS: time.Since(started).Milliseconds(), OccurredAt: started.UTC(),
-			RowsReturned: mcpRowsReturned(result),
+			RowsReturned: resolvedRowsReturned(rowsHolder, result),
 		}
 		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
@@ -389,6 +390,49 @@ func mcpRowsReturned(result *mcp.CallToolResult) int64 {
 		}
 	}
 	return 0
+}
+
+// rowsReturnedHolder carries the row count for the tool call currently being
+// audited. Row-bearing handlers (execute_sql_query, fetch_next_batch) already
+// hold the typed *model.FetchQueryResponse before serializing the response; by
+// reporting the count here the audit path reuses a value it already computed
+// instead of re-parsing the serialized text just to count rows.
+type rowsReturnedHolder struct{ count int64 }
+
+type rowsReturnedHolderKey struct{}
+
+func prepareRowsReturned(ctx context.Context) (context.Context, *rowsReturnedHolder) {
+	holder := &rowsReturnedHolder{count: -1}
+	return context.WithValue(ctx, rowsReturnedHolderKey{}, holder), holder
+}
+
+func reportRowsReturned(ctx context.Context, count int64) {
+	if holder, ok := ctx.Value(rowsReturnedHolderKey{}).(*rowsReturnedHolder); ok && count >= 0 {
+		holder.count = count
+	}
+}
+
+// resolvedRowsReturned prefers a handler-reported count and falls back to the
+// historical extraction for tools that report nothing.
+func resolvedRowsReturned(holder *rowsReturnedHolder, result *mcp.CallToolResult) int64 {
+	if holder != nil && holder.count >= 0 {
+		return holder.count
+	}
+	return mcpRowsReturned(result)
+}
+
+// fetchQueryRowsReturned mirrors what mcpRowsReturned's text fallback extracts
+// from a serialized FetchQueryResponse, but from the typed response: a non-nil
+// entries array wins (even when empty), and only a nil entries array falls back
+// to totalCount — matching the JSON decoding order, where null is not a []any.
+func fetchQueryRowsReturned(result *model.FetchQueryResponse) int64 {
+	if result == nil {
+		return 0
+	}
+	if result.Entries != nil {
+		return int64(len(result.Entries))
+	}
+	return int64(result.TotalCount)
 }
 
 // handleListDataSources handles the list_data_sources tool call
@@ -549,6 +593,10 @@ func (m *MCPServer) handleExecuteSQLQuery(ctx context.Context, request mcp.CallT
 	result.AppliedBatchSize = batchSize
 	result.TimeoutLimitSeconds = timeout
 
+	// The audit middleware reads this count, so it never re-parses the
+	// serialized response below just to recover the number of rows returned.
+	reportRowsReturned(ctx, fetchQueryRowsReturned(result))
+
 	// Convert result to JSON for response
 	jsonResp, err := json.Marshal(result)
 	if err != nil {
@@ -624,6 +672,7 @@ func (m *MCPServer) handleFetchNextBatch(ctx context.Context, request mcp.CallTo
 		markMCPAuthorizationError(ctx, err)
 		return mcp.NewToolResultError(queryservice.SafeQueryErrorMessage(err)), nil
 	}
+	reportRowsReturned(ctx, fetchQueryRowsReturned(result))
 	jsonResp, err := json.Marshal(result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal response: %w", err)
