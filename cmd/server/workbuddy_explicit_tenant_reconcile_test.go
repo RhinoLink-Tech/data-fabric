@@ -97,6 +97,20 @@ func TestExplicitSelfServiceTenantReconcilesExistingSharedSources(t *testing.T) 
 	if err != nil || !bob.Config.SSL || bob.ID != users[1].id || alice.ID != users[0].id {
 		t.Fatalf("stable IDs or bob migration: %v", err)
 	}
+	var auditBefore int64
+	if err = db.Table("audit_events").Count(&auditBefore).Error; err != nil {
+		t.Fatal(err)
+	}
+	foreign := *users[0].claims
+	foreign.TenantID = "enterprise-tenant"
+	users[0].validator.next = selfServiceTestValidator{claims: &foreign}
+	if _, err = users[0].validator.ValidateMCPToken(ctx, "token"); err != nil {
+		t.Fatalf("unrelated tenant was rejected: %v", err)
+	}
+	var auditAfter int64
+	if err = db.Table("audit_events").Count(&auditAfter).Error; err != nil || auditAfter != auditBefore {
+		t.Fatal("unrelated tenant triggered reconciliation or audit writes")
+	}
 	digest := sha256.Sum256([]byte(issuer + "\x00charlie"))
 	unknown := &security.Claims{UserID: "charlie", TenantID: "t-" + hex.EncodeToString(digest[:16]), EmailVerified: true, RegisteredClaims: jwt.RegisteredClaims{Issuer: issuer, Subject: "charlie"}}
 	users[0].validator.next = selfServiceTestValidator{claims: unknown}
@@ -120,5 +134,8 @@ func TestExplicitSelfServiceTenantReconcilesExistingSharedSources(t *testing.T) 
 	}
 	if _, err = users[0].validator.ValidateMCPToken(ctx, "token"); err == nil {
 		t.Fatal("revoked grant was restored")
+	}
+	if _, _, enabled, err := store.Resolve(ctx, issuer, "alice"); err == nil || enabled {
+		t.Fatal("revoked grant became enabled")
 	}
 }
