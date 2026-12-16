@@ -165,6 +165,35 @@ type pingableConnector struct{}
 func (pingableConnector) Connect(context.Context) (sqldriver.Conn, error) { return pingableConn{}, nil }
 func (pingableConnector) Driver() sqldriver.Driver                        { return failingDriver{} }
 
+// blockingPingConn reports when a ping starts and blocks until release, so a
+// test can observe whether a health check pings while holding the pool lock.
+type blockingPingConn struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (blockingPingConn) Prepare(string) (sqldriver.Stmt, error) {
+	return nil, errors.New("not implemented")
+}
+func (blockingPingConn) Close() error                 { return nil }
+func (blockingPingConn) Begin() (sqldriver.Tx, error) { return nil, errors.New("not implemented") }
+func (c blockingPingConn) Ping(context.Context) error {
+	close(c.entered)
+	<-c.release
+	return nil
+}
+
+type blockingPingConnector struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (c blockingPingConnector) Connect(context.Context) (sqldriver.Conn, error) {
+	return blockingPingConn{entered: c.entered, release: c.release}, nil
+}
+
+func (blockingPingConnector) Driver() sqldriver.Driver { return failingDriver{} }
+
 // stubPoolDriver registers a driver whose Open returns an always-healthy
 // in-memory *sql.DB, so pool lifecycle tests run without a network.
 type stubPoolDriver struct {
@@ -506,6 +535,57 @@ func TestConcurrentConnectionCloseIsIdempotent(t *testing.T) {
 	}
 	if pool.IsHealthy(dataSourceID) {
 		t.Error("closed data source is still reported healthy")
+	}
+}
+
+// HealthCheck must ping the pooled sources without holding the pool-wide
+// read lock: pinging is network I/O, and checking a slow source must not
+// serialize every GetConnection / GetOrOpen / Invalidate behind it (D1).
+func TestHealthCheckPingsWithoutHoldingPoolLock(t *testing.T) {
+	pool := NewConnectionPool(NewDriverRegistry(), nil, nil, false)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	db := sql.OpenDB(blockingPingConnector{entered: entered, release: release})
+	pool.pools["ds-1"] = db
+	defer db.Close()
+
+	done := make(chan map[string]bool, 1)
+	go func() { done <- pool.HealthCheck(context.Background()) }()
+
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("HealthCheck did not ping the pooled data source")
+	}
+
+	// The ping is in flight. A concurrent writer must be able to take the
+	// pool-wide lock right now; while it cannot, HealthCheck is pinging under
+	// the read lock and a slow source would stall every pool operation.
+	writeLockAcquired := make(chan struct{})
+	go func() {
+		pool.mutex.Lock()
+		close(writeLockAcquired)
+		pool.mutex.Unlock()
+	}()
+
+	lockedWhilePinging := false
+	select {
+	case <-writeLockAcquired:
+	case <-time.After(2 * time.Second):
+		lockedWhilePinging = true
+	}
+
+	close(release)
+	results := <-done
+
+	if lockedWhilePinging {
+		t.Fatal("HealthCheck held the pool-wide lock while pinging a data source")
+	}
+	if results["ds-1"] != true {
+		t.Fatalf("HealthCheck = %v, want ds-1 healthy", results)
+	}
+	if !pool.IsHealthy("ds-1") {
+		t.Error("ds-1 was not marked healthy after HealthCheck")
 	}
 }
 

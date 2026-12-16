@@ -740,14 +740,24 @@ type ConnectionStats struct {
 	Healthy           bool          `json:"healthy"`
 }
 
-// HealthCheck performs health checks on all connections
+// HealthCheck performs health checks on all connections. The pooled handles
+// are snapshotted under a brief read lock and pings happen outside it: pinging
+// is network I/O, and checking a slow source must not serialize every
+// GetConnection / GetOrOpen / Invalidate behind it. A handle removed while the
+// snapshot is pinging is closed by its invalidation path independently; pings
+// on it and setHealth remain safe because *sql.DB is concurrency-safe and
+// health is guarded by its own lock.
 func (cp *ConnectionPool) HealthCheck(ctx context.Context) map[string]bool {
 	cp.mutex.RLock()
-	defer cp.mutex.RUnlock()
+	snapshot := make(map[string]*sql.DB, len(cp.pools))
+	for id, db := range cp.pools {
+		snapshot[id] = db
+	}
+	cp.mutex.RUnlock()
 
 	results := make(map[string]bool)
 
-	for id, db := range cp.pools {
+	for id, db := range snapshot {
 		if err := db.PingContext(ctx); err != nil {
 			cp.setHealth(id, false)
 			results[id] = false
