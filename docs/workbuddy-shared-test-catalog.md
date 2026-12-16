@@ -39,7 +39,8 @@ read-only. The command uses the same startup policy and catalog parser without
 opening a database or contacting the identity provider. It exits nonzero for
 an invalid catalog or policy. An incompatible entry is identified by its
 one-based index and supported source type, without printing its host,
-credentials or catalog contents.
+credentials or catalog contents. For this preflight an empty catalog is
+rejected: intentionally removing all samples requires a separate review.
 
 For example, with a protected environment file containing the candidate's
 non-secret server, MCP and WorkBuddy settings:
@@ -63,9 +64,14 @@ environment file or catalog.
 
 This validates configuration and policy only: it does not test actual TLS
 handshakes, source connectivity, source account privileges, OIDC, database
-migrations, user access, or the deployment's rollback path. Verify those
-separately. Removing catalog entries is not a substitute for fixing invalid
-entries: removal can deactivate already-provisioned samples.
+migrations, the self-service template ID, the credential vault, user access,
+or the deployment's rollback path. Verify those separately. Compare intended
+catalog keys with the currently deployed catalog in a private environment:
+this offline command does not read existing records and cannot detect removed
+entries. Removing catalog entries can deactivate already-provisioned samples.
+Before cutover, verify that the candidate image, effective configuration and
+protected catalog are the same ones that passed the check; a subsequent file
+or configuration change invalidates the result.
 
 On successful self-service provisioning, each identity receives its own
 metadata record. Removing an entry from the catalog causes its managed record

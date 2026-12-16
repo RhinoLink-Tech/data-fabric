@@ -33,5 +33,8 @@ func checkWorkbuddySharedCatalog(cfg *config.Config) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if len(entries) == 0 {
+		return 0, errors.New("shared catalog is empty; review sample removal separately")
+	}
 	return len(entries), nil
 }

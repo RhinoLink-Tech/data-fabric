@@ -121,6 +121,11 @@ func TestWorkbuddyCatalogPreflightRequiresEnabledSelfServiceAndPrivateFile(t *te
 	if err := os.Chmod(path, 0600); err != nil {
 		t.Fatal(err)
 	}
+	writePreflightCatalog(t, []sharedTestEntry{})
+	if _, err := checkWorkbuddySharedCatalog(cfg); err == nil || !strings.Contains(err.Error(), "catalog is empty") {
+		t.Fatal("empty catalog accepted without a separate removal review")
+	}
+	t.Setenv("DATA_FABRIC_WORKBUDDY_SHARED_TEST_CATALOG", path)
 	t.Setenv("DATA_FABRIC_WORKBUDDY_SELF_SERVICE", "false")
 	if _, err := checkWorkbuddySharedCatalog(cfg); err == nil {
 		t.Fatal("disabled self-service accepted")
