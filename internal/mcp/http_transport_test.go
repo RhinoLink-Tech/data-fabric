@@ -384,6 +384,9 @@ func (mcpHTTPRepository) Create(context.Context, *model.DataSource) error { retu
 func (mcpHTTPRepository) GetByID(context.Context, string) (*model.DataSource, error) {
 	return nil, errors.New("unused")
 }
+func (mcpHTTPRepository) GetForRevalidation(context.Context, string) (*model.DataSource, error) {
+	return nil, errors.New("unused")
+}
 func (mcpHTTPRepository) GetByName(context.Context, string, string) (*model.DataSource, error) {
 	return nil, errors.New("unused")
 }

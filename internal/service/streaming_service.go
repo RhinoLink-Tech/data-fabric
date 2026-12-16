@@ -1348,8 +1348,10 @@ func (ss *streamingService) FetchNextBatchWithStreaming(ctx context.Context, cal
 
 	// Re-check the data source on continuation: the source may have been
 	// disabled or deleted since the session was created (#118). A source that
-	// can no longer serve queries also invalidates its engine cursor.
-	datasource, err := ss.datasourceRepo.GetByID(ctx, session.DataSourceID)
+	// can no longer serve queries also invalidates its engine cursor. The active
+	// stream already holds this session's connection, so the re-check needs the
+	// status and access snapshot, not decrypted credentials.
+	datasource, err := ss.datasourceRepo.GetForRevalidation(ctx, session.DataSourceID)
 	if err != nil {
 		if session.budget.expired(time.Now()) {
 			ss.discardBudgetSession(session)

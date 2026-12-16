@@ -698,8 +698,18 @@ func (qs *queryService) FetchNextBatch(ctx context.Context, caller *security.Cal
 	}
 
 	// Re-check the data source on continuation: the source may have been
-	// disabled or deleted since the session was created (#118)
-	datasource, err := qs.datasourceRepo.GetByID(ctx, session.DataSourceID)
+	// disabled or deleted since the session was created (#118). A native API
+	// cursor keeps its connection across batches, so its re-check needs only the
+	// decryption-free status/access snapshot; no-count and legacy offset cursors
+	// reopen a connection and re-run the query, so they still load the decrypted
+	// datasource.
+	var datasource *model.DataSource
+	_, nativeCursor := session.Cursor.(*nativeAPIQueryCursor)
+	if session.CountMode == model.QueryCountNone || !nativeCursor {
+		datasource, err = qs.datasourceRepo.GetByID(ctx, session.DataSourceID)
+	} else {
+		datasource, err = qs.datasourceRepo.GetForRevalidation(ctx, session.DataSourceID)
+	}
 	if err != nil {
 		if session.budget.expired(time.Now()) {
 			qs.discardBudgetSession(session)

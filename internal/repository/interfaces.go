@@ -14,6 +14,14 @@ type DataSourceRepository interface {
 	// GetByID retrieves a data source by its UUID
 	GetByID(ctx context.Context, id string) (*model.DataSource, error)
 
+	// GetForRevalidation retrieves a data source by its UUID for authorization
+	// and status re-checks on pagination continuation, without decrypting its
+	// credentials. Returned secret fields (Password, sensitive AdditionalProps)
+	// stay in their encrypted envelope, so the value is safe only for re-checking
+	// access and activity — never for opening a connection. Use GetByID whenever
+	// credentials are needed.
+	GetForRevalidation(ctx context.Context, id string) (*model.DataSource, error)
+
 	// GetByName retrieves a data source by its name within a tenant bucket
 	// (name uniqueness is per tenant). An empty tenantID is the default
 	// bucket used by callers without a tenant claim.
