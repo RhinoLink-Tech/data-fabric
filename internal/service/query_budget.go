@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
@@ -106,19 +105,10 @@ func (ss *streamingService) discardBudgetSession(session *StreamingSession) {
 }
 
 func (budget *queryBudgetState) accountPage(columns []model.ColumnInfo, entries []*[]interface{}) error {
-	payload, err := json.Marshal(struct {
-		Columns []model.ColumnInfo `json:"columns"`
-		Entries []*[]interface{}   `json:"entries"`
-	}{
-		Columns: columns,
-		Entries: entries,
-	})
-	if err != nil {
-		return err
-	}
+	pageBytes := pageJSONSizeUpperBound(columns, entries)
 
 	nextRows := budget.rows + int64(len(entries))
-	nextBytes := budget.bytes + int64(len(payload))
+	nextBytes := budget.bytes + pageBytes
 	if nextRows > budget.limits.MaxRows || nextBytes > budget.limits.MaxBytes {
 		return ErrQueryResultLimitExceeded
 	}
