@@ -94,8 +94,14 @@ func TestSelfServiceReconcilesOnlyItsOwnVerifiedExplicitTenant(t *testing.T) {
 	if err != nil || got.TenantID != derived.TenantID || calls != 2 || original.TenantID != "" {
 		t.Fatalf("explicit self-service tenant was not reconciled: %v", err)
 	}
+	enterprise := explicit
+	enterprise.TenantID = "enterprise"
+	v.next = selfServiceTestValidator{claims: &enterprise}
+	got, err = v.ValidateMCPToken(context.Background(), "token")
+	if err != nil || got != &enterprise || calls != 2 {
+		t.Fatal("unrelated explicit tenant changed or reconciled")
+	}
 	for _, mutate := range []func(*security.Claims){
-		func(c *security.Claims) { c.TenantID = "enterprise" },
 		func(c *security.Claims) { c.EmailVerified = false },
 		func(c *security.Claims) { c.Issuer = "https://other.example" },
 		func(c *security.Claims) { c.UserID = "other" },
@@ -104,8 +110,8 @@ func TestSelfServiceReconcilesOnlyItsOwnVerifiedExplicitTenant(t *testing.T) {
 		mutate(&c)
 		v.next = selfServiceTestValidator{claims: &c}
 		got, err = v.ValidateMCPToken(context.Background(), "token")
-		if err != nil || got != &c || calls != 2 {
-			t.Fatal("unrelated explicit tenant changed or reconciled")
+		if err == nil || got != nil || calls != 2 {
+			t.Fatal("unverified self-service tenant was accepted or reconciled")
 		}
 	}
 	v.next = selfServiceTestValidator{claims: &explicit}

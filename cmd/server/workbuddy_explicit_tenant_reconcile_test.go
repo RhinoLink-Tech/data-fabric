@@ -135,6 +135,10 @@ func TestExplicitSelfServiceTenantReconcilesExistingSharedSources(t *testing.T) 
 	if _, err = users[0].validator.ValidateMCPToken(ctx, "token"); err == nil {
 		t.Fatal("revoked grant was restored")
 	}
+	users[0].claims.EmailVerified = false
+	if _, err = users[0].validator.ValidateMCPToken(ctx, "token"); err == nil {
+		t.Fatal("unverified token bypassed revoked self-service grant")
+	}
 	if _, _, enabled, err := store.Resolve(ctx, issuer, "alice"); err == nil || enabled {
 		t.Fatal("revoked grant became enabled")
 	}

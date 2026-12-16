@@ -32,22 +32,25 @@ func (v *selfServiceValidator) ValidateMCPToken(ctx context.Context, raw string)
 	verified := claims.Issuer == v.issuer && claims.Subject != "" && claims.UserID == claims.Subject && claims.EmailVerified
 	// Explicit enterprise tenants retain their existing authorization path.
 	// Only the deterministic self-service tenant may be reconciled here.
-	if claims.TenantID != "" && !verified {
-		return claims, nil
-	}
-	if !verified {
-		return nil, errors.New("verified account required")
-	}
-	digest := sha256.Sum256([]byte(claims.Issuer + "\x00" + claims.Subject))
+	digest := sha256.Sum256([]byte(v.issuer + "\x00" + claims.Subject))
 	tenant := "t-" + hex.EncodeToString(digest[:16])
 	if claims.TenantID != "" {
-		if claims.TenantID != tenant || v.reconcile == nil {
+		if claims.Subject == "" || claims.TenantID != tenant {
+			return claims, nil
+		}
+		if !verified {
+			return nil, errors.New("verified account required")
+		}
+		if v.reconcile == nil {
 			return claims, nil
 		}
 		if err := v.reconcile(ctx, claims.Subject, tenant); err != nil {
 			return nil, errors.New("account setup unavailable")
 		}
 		return claims, nil
+	}
+	if !verified {
+		return nil, errors.New("verified account required")
 	}
 	if err := v.provision(ctx, claims.Subject, tenant); err != nil {
 		return nil, errors.New("account setup unavailable")
