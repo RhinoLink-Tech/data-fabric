@@ -35,7 +35,7 @@ func HTTPMiddleware(recorder Recorder, maxBodyBytes int64) gin.HandlerFunc {
 		started := time.Now()
 		captureCtx := WithCapture(c.Request.Context())
 		c.Request = c.Request.WithContext(captureCtx)
-		fingerprint, datasourceID, tables := captureRequestMetadata(c.Request, maxBodyBytes, recorder)
+		fingerprint, datasourceID, tables := captureRequestMetadata(c, maxBodyBytes, recorder)
 		c.Next()
 		tables = append(tables, CapturedTables(captureCtx)...)
 
@@ -86,7 +86,8 @@ func HTTPMiddleware(recorder Recorder, maxBodyBytes int64) gin.HandlerFunc {
 	}
 }
 
-func captureRequestMetadata(request *http.Request, maxBodyBytes int64, recorder Recorder) (string, string, []string) {
+func captureRequestMetadata(c *gin.Context, maxBodyBytes int64, recorder Recorder) (string, string, []string) {
+	request := c.Request
 	if request == nil || request.Body == nil || request.ContentLength > maxBodyBytes {
 		return "", "", nil
 	}
@@ -95,6 +96,13 @@ func captureRequestMetadata(request *http.Request, maxBodyBytes int64, recorder 
 	request.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), original))
 	if err != nil || int64(len(body)) > maxBodyBytes {
 		return "", "", nil
+	}
+	// Sweep E5: when the whole request body was provably consumed (a known
+	// ContentLength matching the buffered size), share the buffer with a later
+	// body-limiting middleware so it does not buffer a second copy. Unknown-length
+	// (chunked) bodies cannot be proven complete and stay on the read path.
+	if request.ContentLength >= 0 && int64(len(body)) == request.ContentLength {
+		middleware.SetBufferedRequestBody(c, body)
 	}
 	var payload map[string]any
 	if json.Unmarshal(body, &payload) != nil {

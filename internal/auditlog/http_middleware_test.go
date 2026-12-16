@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/RhinoLink-Tech/data-fabric/internal/middleware"
 	"github.com/RhinoLink-Tech/data-fabric/internal/security"
 	"github.com/gin-gonic/gin"
 )
@@ -86,5 +87,66 @@ func TestHTTPMiddlewareRecordsSuccessAndFailure(t *testing.T) {
 	}
 	if byID["failure-1"].Decision != DecisionError || byID["failure-1"].Outcome != "failed" {
 		t.Fatalf("failure event = %+v", byID["failure-1"])
+	}
+}
+
+// noopAuditRecorder accepts audit events without a database so middleware
+// tests that only inspect capture behavior stay free of the cgo sqlite store.
+type noopAuditRecorder struct{}
+
+func (noopAuditRecorder) Record(context.Context, Event) error { return nil }
+
+// Sweep E5: HTTPMiddleware reads the body once for fingerprinting. When that
+// read provably consumed the whole body (known ContentLength matching the
+// buffered size), it must stash the buffer in the gin context so a later
+// body-limiting middleware can reuse it instead of buffering a second copy.
+func TestCaptureRequestMetadataStashesCompleteBody(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var recorder noopAuditRecorder
+	router := gin.New()
+	router.Use(HTTPMiddleware(recorder, 1024))
+	var stashed []byte
+	router.POST("/api/v1/fetch", func(c *gin.Context) {
+		stashed, _ = middleware.BufferedRequestBody(c)
+		c.Status(http.StatusOK)
+	})
+	body := []byte(`{"dataSourceId":"source-1","sql":"SELECT id FROM orders WHERE id = 7"}`)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/fetch", bytes.NewReader(body))
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	if !bytes.Equal(stashed, body) {
+		t.Fatalf("stashed body = %q, want the complete request body %q", stashed, body)
+	}
+}
+
+// Sweep E5 invariant: with an unknown ContentLength (-1) the audit read is
+// capped at maxBodyBytes+1 and cannot be proven complete, so the buffer must
+// NOT be shared — a later limiter would otherwise clamp an oversized body to
+// the audit cap.
+func TestCaptureRequestMetadataDoesNotStashPartialRead(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var recorder noopAuditRecorder
+	router := gin.New()
+	router.Use(HTTPMiddleware(recorder, 1024))
+	var stashed bool
+	router.POST("/api/v1/fetch", func(c *gin.Context) {
+		_, stashed = middleware.BufferedRequestBody(c)
+		c.Status(http.StatusOK)
+	})
+	body := []byte(`{"dataSourceId":"source-1","sql":"SELECT 1"}`)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/fetch", bytes.NewReader(body))
+	request.ContentLength = -1
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	if stashed {
+		t.Fatal("unknown-length body was stashed, want no stash so a limiter enforces its own limit")
 	}
 }
