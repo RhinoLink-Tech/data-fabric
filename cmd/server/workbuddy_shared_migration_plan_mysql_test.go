@@ -84,6 +84,34 @@ func TestSharedMigrationPlanMySQLReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// MySQL JSON NOT NULL permits JSON null; it must never become a plan.
+	if err = db.Exec("UPDATE data_sources SET config = CAST('null' AS JSON) WHERE id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err = planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, []string{"sample"}, 1); err == nil {
+		t.Fatal("JSON null source was accepted")
+	}
+	if err = db.Exec("UPDATE data_sources SET config = CAST(? AS JSON) WHERE id = ?", before, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Exec("UPDATE data_sources SET config = JSON_SET(config, '$.ssl', CAST('null' AS JSON)) WHERE id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err = planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, []string{"sample"}, 1); err == nil {
+		t.Fatal("null essential field accepted")
+	}
+	if err = db.Exec("UPDATE data_sources SET config = CAST(? AS JSON) WHERE id = ?", before, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Exec("UPDATE data_sources SET config = JSON_REMOVE(config, '$.host') WHERE id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err = planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, []string{"sample"}, 1); err == nil {
+		t.Fatal("missing essential field accepted")
+	}
+	if err = db.Exec("UPDATE data_sources SET config = CAST(? AS JSON) WHERE id = ?", before, id).Error; err != nil {
+		t.Fatal(err)
+	}
 	// A case-insensitive database collation must not hide duplicate registry keys.
 	if err = db.Exec("ALTER TABLE df_shared_test_sources MODIFY catalog_key varchar(64) COLLATE utf8mb4_general_ci NOT NULL").Error; err != nil {
 		t.Fatal(err)

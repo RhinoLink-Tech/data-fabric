@@ -127,8 +127,9 @@ repeatable-read transaction, checks the deterministic source ID, exact owner and
 source type and existing grant, and reports counts only. Missing grants and
 selected keys without records block the plan; revoked grants and inactive
 sources are counted separately. Duplicate or orphan registry records,
-unexpected source state, unknown top-level configuration fields, non-empty
-additional properties and database or credential errors fail closed. The
+unexpected source state, non-object or ambiguous JSON, missing or null required
+fields, unknown top-level configuration fields, non-empty additional properties
+and database or credential errors fail closed. The
 operator command requires MCP and hosted self-service to be enabled.
 The plan cannot discover unregistered sample records and does not expose
 source IDs, names, users, tenants or connection configuration.

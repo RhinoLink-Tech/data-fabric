@@ -111,7 +111,7 @@ func TestSharedMigrationPlanReadOnlyAndGrantClassification(t *testing.T) {
 }
 
 func TestSharedMigrationPlanRejectsDuplicateOrOrphanRegistry(t *testing.T) {
-	for _, mode := range []string{"duplicate", "orphan", "bad-id", "wrong-owner", "wrong-tenant", "db-error", "unknown-config-field", "additional-props", "case-only-key", "revoked-invalid-status"} {
+	for _, mode := range []string{"duplicate", "orphan", "bad-id", "wrong-owner", "wrong-tenant", "db-error", "unknown-config-field", "additional-props", "case-only-key", "revoked-invalid-status", "null-config", "null-required", "missing-required"} {
 		t.Run(mode, func(t *testing.T) {
 			db, vault, catalog := migrationPlanFixture(t)
 			id := addMigrationFixture(t, db, vault, "alice", "tenant-alice", "sample")
@@ -189,11 +189,74 @@ func TestSharedMigrationPlanRejectsDuplicateOrOrphanRegistry(t *testing.T) {
 				if err := db.Exec("UPDATE data_sources SET status = ? WHERE id = ?", "error", id).Error; err != nil {
 					t.Fatal(err)
 				}
+			case "null-config":
+				if err := db.Exec("UPDATE data_sources SET config = ? WHERE id = ?", "null", id).Error; err != nil {
+					t.Fatal(err)
+				}
+			case "null-required", "missing-required":
+				var raw string
+				if err := db.Table("data_sources").Select("config").Where("id = ?", id).Scan(&raw).Error; err != nil {
+					t.Fatal(err)
+				}
+				var value map[string]any
+				if err := json.Unmarshal([]byte(raw), &value); err != nil {
+					t.Fatal(err)
+				}
+				if mode == "null-required" {
+					value["ssl"] = nil
+				} else {
+					delete(value, "host")
+				}
+				encoded, err := json.Marshal(value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Exec("UPDATE data_sources SET config = ? WHERE id = ?", string(encoded), id).Error; err != nil {
+					t.Fatal(err)
+				}
 			}
 			if _, err := planSharedMigration(context.Background(), db, vault, "https://issuer.example", catalog, []string{"sample"}, 2); err == nil {
 				t.Fatal("unsafe registry or database error was accepted")
 			}
 		})
+	}
+}
+
+func TestValidateStoredPlanConfigRejectsNullMissingAndDuplicateFields(t *testing.T) {
+	valid := map[string]any{"host": "synthetic.example", "port": 3306, "database": "sample", "username": "reader", "password": "encrypted", "ssl": false}
+	encoded, err := json.Marshal(valid)
+	if err != nil || validateStoredPlanConfig(encoded) != nil {
+		t.Fatal("valid synthetic config rejected")
+	}
+	for _, raw := range []string{"null", "[]", `{"host":"x","host":"y"}`, `{"host":"x"} {}`} {
+		if validateStoredPlanConfig([]byte(raw)) == nil {
+			t.Fatal("invalid object accepted")
+		}
+	}
+	alias := make(map[string]any, len(valid)+1)
+	for key, value := range valid {
+		alias[key] = value
+	}
+	alias["Host"] = "synthetic-other"
+	encoded, _ = json.Marshal(alias)
+	if validateStoredPlanConfig(encoded) == nil {
+		t.Fatal("case-variant field alias accepted")
+	}
+	for _, name := range []string{"host", "port", "database", "username", "password", "ssl"} {
+		copyValue := make(map[string]any, len(valid))
+		for key, value := range valid {
+			copyValue[key] = value
+		}
+		delete(copyValue, name)
+		encoded, _ = json.Marshal(copyValue)
+		if validateStoredPlanConfig(encoded) == nil {
+			t.Fatalf("missing %s accepted", name)
+		}
+		copyValue[name] = nil
+		encoded, _ = json.Marshal(copyValue)
+		if validateStoredPlanConfig(encoded) == nil {
+			t.Fatalf("null %s accepted", name)
+		}
 	}
 }
 

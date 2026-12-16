@@ -42,12 +42,75 @@ const maxSharedPlanRecords = 10000
 
 var migrationPlanKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
+var storedPlanFieldNames = func() map[string]bool {
+	result := map[string]bool{}
+	t := reflect.TypeOf(model.DataSourceConfig{})
+	for i := 0; i < t.NumField(); i++ {
+		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
+		if name != "" && name != "-" {
+			result[name] = true
+		}
+	}
+	return result
+}()
+
 func sharedPlanTransactionOptions(db *gorm.DB) *sql.TxOptions {
 	options := &sql.TxOptions{ReadOnly: true}
 	if db.Dialector.Name() == "mysql" {
 		options.Isolation = sql.LevelRepeatableRead
 	}
 	return options
+}
+
+// validateStoredPlanConfig rejects null, non-objects, duplicate keys and
+// missing/null essential fields before Go can normalize them to zero values.
+// Raw config can contain credentials and must never be included in errors.
+func validateStoredPlanConfig(raw []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return errors.New("unsupported source configuration")
+	}
+	fields := make(map[string]json.RawMessage)
+	for decoder.More() {
+		field, err := decoder.Token()
+		if err != nil {
+			return errors.New("unsupported source configuration")
+		}
+		name, ok := field.(string)
+		if !ok || !storedPlanFieldNames[name] {
+			return errors.New("unsupported source configuration")
+		}
+		if _, exists := fields[name]; exists {
+			return errors.New("unsupported source configuration")
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return errors.New("unsupported source configuration")
+		}
+		fields[name] = value
+	}
+	end, err := decoder.Token()
+	if err != nil || end != json.Delim('}') {
+		return errors.New("unsupported source configuration")
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return errors.New("unsupported source configuration")
+	}
+	for _, name := range []string{"host", "port", "database", "username", "password", "ssl"} {
+		value, exists := fields[name]
+		if !exists || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return errors.New("unsupported source configuration")
+		}
+	}
+	strict := json.NewDecoder(bytes.NewReader(raw))
+	strict.DisallowUnknownFields()
+	var stored model.DataSourceConfig
+	if err := strict.Decode(&stored); err != nil || len(stored.AdditionalProps) != 0 || strings.TrimSpace(stored.Host) == "" || stored.Port < 1 || stored.Port > 65535 || strings.TrimSpace(stored.Database) == "" || strings.TrimSpace(stored.Username) == "" {
+		return errors.New("unsupported source configuration")
+	}
+	return nil
 }
 
 // This command cannot apply changes. It must not be used as a fence or as a
@@ -191,22 +254,15 @@ func planSharedMigrationWithLimit(ctx context.Context, db *gorm.DB, vault *secur
 				if err := tx.Raw("SELECT config FROM data_sources WHERE id = ?", row.SourceID).Row().Scan(&raw); err != nil {
 					return errors.New("source unavailable")
 				}
-				decoder := json.NewDecoder(bytes.NewReader(raw))
-				decoder.DisallowUnknownFields()
-				var stored model.DataSourceConfig
-				if err := decoder.Decode(&stored); err != nil {
-					return errors.New("unsupported source configuration")
-				}
-				if len(stored.AdditionalProps) != 0 {
-					return errors.New("unsupported source configuration")
-				}
-				var extra any
-				if err := decoder.Decode(&extra); err != io.EOF {
+				if err := validateStoredPlanConfig(raw); err != nil {
 					return errors.New("unsupported source configuration")
 				}
 				source, err := repo.GetByID(ctx, row.SourceID)
 				if err != nil || source.ID != row.SourceID || source.OwnerID != row.OwnerID || source.TenantID != row.TenantID || source.Type != entries[row.CatalogKey].Type || source.Name == "" {
 					return errors.New("source mismatch")
+				}
+				if source.Type != model.DatabaseTypeTrino && source.Config.Password == "" {
+					return errors.New("unsupported source configuration")
 				}
 				if source.Status != model.DataSourceStatusActive && source.Status != model.DataSourceStatusInactive {
 					return errors.New("source status unavailable")
