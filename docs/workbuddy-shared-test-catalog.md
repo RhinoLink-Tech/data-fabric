@@ -31,6 +31,7 @@ a private network. Do not assume a previously working plaintext catalog will
 work after an upgrade. Prepare and verify replacement endpoints before changing
 the running gateway; do not remove entries as a shortcut because removal can
 deactivate users' managed sample records.
+
 ## Check a candidate before replacing the gateway
 
 Run the candidate image's `workbuddy-check-shared-catalog` command with the
@@ -104,6 +105,7 @@ The fixture's temporary keys and credentials are deliberately disposable; do
 not use them or their file permissions in a deployment. Passing this test
 does not validate your network addresses, trusted CA, stored user records,
 existing tokens, upgrade procedure, or rollback. Verify those separately.
+
 ## Advisory migration planning
 
 The opt-in operator command `workbuddy-plan-shared-migration --keys=<key1>,<key2>`
