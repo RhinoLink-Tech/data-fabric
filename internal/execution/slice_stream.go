@@ -54,10 +54,12 @@ func (s *SliceStream) NextBatch(ctx context.Context, maxRows int) (Batch, error)
 		count = remaining
 	}
 	end := s.offset + count
-	batchRows := make([][]any, end-s.offset)
-	for i, row := range s.rows[s.offset:end] {
-		batchRows[i] = cloneRow(row)
-	}
+	// Sweep E7: NewSliceStream already took a private deep copy at construction,
+	// so a second per-row clone here is redundant. Rows are served exactly once
+	// (offset only advances; Close clears the store), so handing out the
+	// internal row headers directly is safe: mutating a returned row cannot
+	// affect any other batch.
+	batchRows := append([][]any(nil), s.rows[s.offset:end]...)
 	s.offset = end
 	more := s.offset < len(s.rows)
 	cursor := ""
