@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"net/url"
@@ -22,6 +23,27 @@ type grantRecord struct {
 	Owner    string `gorm:"size:255;not null"`
 	Tenant   string `gorm:"size:255;not null"`
 	Enabled  bool   `gorm:"not null"`
+}
+
+// InspectGrantForMigration classifies one grant without creating, restoring,
+// locking or mutating it. A returned active state is only a point-in-time
+// observation and never authorizes a subsequent write.
+func (s *GrantStore) InspectGrantForMigration(ctx context.Context, issuer, subject, owner, tenant string) (string, error) {
+	if s == nil || s.db == nil || !validIdentity(issuer, subject) || owner != subject || !canonicalName.MatchString(owner) || !canonicalName.MatchString(tenant) {
+		return "", ErrUnavailable
+	}
+	var row grantRecord
+	err := s.db.WithContext(ctx).Where("id = ?", hashFields(issuer, subject)).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "missing", nil
+	}
+	if err != nil || row.OwnerKey != hashFields(strings.ToLower(owner)) || row.Owner != owner || row.Tenant != tenant {
+		return "", ErrUnavailable
+	}
+	if !row.Enabled {
+		return "revoked", nil
+	}
+	return "active", nil
 }
 
 func (grantRecord) TableName() string { return "df_onboarding_identity_grants" }

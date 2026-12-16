@@ -31,6 +31,7 @@ a private network. Do not assume a previously working plaintext catalog will
 work after an upgrade. Prepare and verify replacement endpoints before changing
 the running gateway; do not remove entries as a shortcut because removal can
 deactivate users' managed sample records.
+
 ## Check a candidate before replacing the gateway
 
 Run the candidate image's `workbuddy-check-shared-catalog` command with the
@@ -104,3 +105,42 @@ The fixture's temporary keys and credentials are deliberately disposable; do
 not use them or their file permissions in a deployment. Passing this test
 does not validate your network addresses, trusted CA, stored user records,
 existing tokens, upgrade procedure, or rollback. Verify those separately.
+
+## Advisory migration planning
+
+The opt-in operator command `workbuddy-plan-shared-migration --keys=<key1>,<key2>`
+produces aggregate counts for explicitly selected catalog keys. It is always
+a dry run: there is no apply mode. It requires a protected, policy-accepted
+catalog and the normal isolated WorkBuddy configuration and credential keyring.
+Keys are logical catalog identifiers beginning with an ASCII letter or digit
+and containing only ASCII letters, digits, dots, underscores and hyphens;
+never put connection credentials in
+arguments. `--page-size` controls bounded registry pages from 1 to 1000. The
+database connection and query operations share a 30-second deadline, with
+shorter per-operation network timeouts, and the plan stops after 10,000
+registry records. An incomplete or timed-out plan is blocked. Local file
+reads are not covered by this deadline. There is no resume cursor, so
+larger plans must be split by catalog key or handled by a future tool.
+
+The plan reads selected managed registry entries in a MySQL read-only,
+repeatable-read transaction, checks the deterministic source ID, exact owner and tenant,
+source type and existing grant, and reports counts only. Missing grants and
+selected keys without records block the plan; revoked grants and inactive
+sources are counted separately. Duplicate or orphan registry records,
+unexpected source state, stored configuration over 64 KiB, non-object or
+ambiguous JSON, missing or null required fields, unknown top-level configuration
+fields, non-empty additional properties
+and database or credential errors fail closed. The
+operator command requires MCP and hosted self-service to be enabled.
+The plan cannot discover unregistered sample records and does not expose
+source IDs, names, users, tenants or connection configuration.
+
+A successful plan is a point-in-time observation, not approval or exclusive
+access to migrate. Before any future write-capable migration, operators must
+independently establish cluster-wide writer fencing, identical catalog versions,
+an independently encrypted and access-restricted full-configuration snapshot,
+and a tested conditional rollback that checks the complete stored configuration,
+identity, status and shared-read-only flag. The existing vault protects only selected
+fields; stored JSON must not be treated as a fully encrypted snapshot. New
+TLS endpoints, existing users, revocation and rollback also require separate
+real-environment validation. Do not modify production based on this plan alone.

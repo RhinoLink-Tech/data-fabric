@@ -85,6 +85,12 @@ func main() {
 	if err != nil {
 		log.Fatal("Failed to load credential encryption keys: ", err)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "workbuddy-plan-shared-migration" {
+		if err := runSharedMigrationPlan(cfg, vault, os.Args[2:]); err != nil {
+			log.Fatal("Shared sample migration plan: ", err)
+		}
+		return
+	}
 
 	auditLink := filepath.Base(os.Args[0]) == "credential-audit"
 	if auditLink || (len(os.Args) > 1 && os.Args[1] == "audit-source-credentials") {
