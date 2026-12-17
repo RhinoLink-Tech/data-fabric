@@ -29,4 +29,11 @@ func TestGaussDBConnectionPoolPaginationTerminatedStatement(t *testing.T) {
 	if _, err := pool.ApplyBatchPagination(model.DatabaseTypeGaussDBPostgres, "SELECT 1; SELECT 2", 2, 0); err == nil {
 		t.Fatal("multiple statements must be refused through the connection pool")
 	}
+	got, err := pool.ApplyBatchPagination(model.DatabaseTypeGaussDBPostgres, "SELECT $tag$a;b$tag$ FROM orders;", 2, 0)
+	if err != nil {
+		t.Fatalf("dollar-quoted statement: %v", err)
+	}
+	if got != "SELECT $tag$a;b$tag$ FROM orders LIMIT 2" {
+		t.Fatalf("dollar-quoted statement: got %q", got)
+	}
 }

@@ -30,6 +30,8 @@ func TestDaMengApplyBatchPaginationStatementTerminator(t *testing.T) {
 			`SELECT "a;b" FROM orders FETCH FIRST 100 ROWS ONLY`},
 		{"semicolon in comments", "SELECT id /* x; y */ FROM orders -- z;\nWHERE id > 1;", 0,
 			"SELECT id /* x; y */ FROM orders -- z;\nWHERE id > 1 FETCH FIRST 100 ROWS ONLY"},
+		{"identifier containing dollar sign", "SELECT a$b FROM orders;", 0,
+			"SELECT a$b FROM orders FETCH FIRST 100 ROWS ONLY"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -90,6 +92,18 @@ func TestDaMengPaginationRejectsTrailingTokensAndUnclosedSQL(t *testing.T) {
 	} {
 		if got, err := adapter.ApplyBatchPagination(query, 100, 0); err == nil {
 			t.Fatalf("accepted invalid input %q: %q", query, got)
+		}
+	}
+}
+
+func TestDaMengPaginationKeepsPlainDollarBehavior(t *testing.T) {
+	adapter := &DaMengDBAdapter{}
+	// DaMeng does not support PostgreSQL dollar-quoted strings, so a semicolon
+	// there remains a statement separator and the remainder is refused.
+	for _, sql := range []string{"SELECT $$a;b$$ FROM orders", "SELECT $tag$a;b$tag$ FROM orders"} {
+		got, err := adapter.ApplyBatchPagination(sql, 100, 0)
+		if !errors.Is(err, errMultipleStatements) {
+			t.Fatalf("ApplyBatchPagination(%q) = %q, %v; want errMultipleStatements", sql, got, err)
 		}
 	}
 }

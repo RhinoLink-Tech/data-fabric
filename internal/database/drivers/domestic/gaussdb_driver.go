@@ -278,7 +278,7 @@ func (d *GaussDBDriver) SwitchToStandby(ctx context.Context, db *sql.DB) (*sql.D
 
 // ApplyBatchPagination applies pagination to a SQL query for batch processing
 func (d *GaussDBDriver) ApplyBatchPagination(sql string, batchSize, offset int64) (string, error) {
-	sql, err := trimStatementTerminator(sql)
+	sql, err := trimGaussDBStatementTerminator(sql)
 	if err != nil {
 		return "", err
 	}
