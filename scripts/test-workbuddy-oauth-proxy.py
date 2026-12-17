@@ -22,6 +22,18 @@ HOST = "fabric.example"
 PATHS = ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp")
 STUB = r'''
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
+class Identity(BaseHTTPRequestHandler):
+ def log_message(self, *args): pass
+ def do_GET(self):
+  self.send_response(302)
+  self.send_header("Location", "https://fabric.example/signup/complete")
+  for i in range(4):
+   self.send_header("Set-Cookie", "synthetic%d=" % i + "x" * 2400 + "; Path=/identity/; Secure; HttpOnly")
+  self.end_headers()
+ do_POST = do_GET
+Thread(target=HTTPServer(("0.0.0.0", 8080), Identity).serve_forever, daemon=True).start()
+
 class Handler(BaseHTTPRequestHandler):
  def log_message(self, *args): pass
  def do_GET(self):
@@ -53,7 +65,7 @@ class ProxyContract(unittest.TestCase):
    config = config.replace("/etc/df-proxy/tls.crt", "/work/cert.pem").replace("/etc/df-proxy/tls.key", "/work/key.pem")
    (work / "nginx.conf").write_text("events {}\nhttp {\n" + config + "\n}\n")
    run("docker", "network", "create", NETWORK)
-   run("docker", "run", "-d", "--name", BACKEND, "--network", NETWORK, "--network-alias", "gateway", "python:3.12-slim", "python3", "-c", STUB)
+   run("docker", "run", "-d", "--name", BACKEND, "--network", NETWORK, "--network-alias", "gateway", "--network-alias", "identity", "python:3.12-slim", "python3", "-c", STUB)
    run("docker", "run", "-d", "--name", PROXY, "--network", NETWORK, "-p", "127.0.0.1::8080", "-v", str(work) + ":/work:ro", "-v", str(work / "nginx.conf") + ":/etc/nginx/nginx.conf:ro", "nginx:1.27-alpine")
    published = int(run("docker", "port", PROXY, "8080/tcp").stdout.strip().rsplit(":", 1)[1])
    networks = json.loads(run("docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", PROXY).stdout)
@@ -63,7 +75,7 @@ class ProxyContract(unittest.TestCase):
    for attempt in range(30):
     for cls.host, cls.port in candidates:
      try:
-      cls.request("/mcp"); break
+      if cls.request("/mcp")[0] == 401: break
      except (ConnectionError, OSError): continue
     else:
      time.sleep(.1)
@@ -83,12 +95,12 @@ class ProxyContract(unittest.TestCase):
  def tearDownClass(cls): cls.cleanup()
 
  @classmethod
- def request(cls, path, headers=None):
+ def request(cls, path, headers=None, method="GET"):
   conn = http.client.HTTPConnection(cls.host, cls.port, timeout=4)
   try:
-   conn.request("GET", path, headers={"Host": HOST, **(headers or {})})
+   conn.request(method, path, headers={"Host": HOST, **(headers or {})})
    response = conn.getresponse(); body = response.read().decode()
-   return response.status, dict(response.getheaders()), body
+   return response.status, response.headers, body
   finally: conn.close()
 
  def test_discovery_enabled_disabled_and_exact_paths(self):
@@ -99,6 +111,22 @@ class ProxyContract(unittest.TestCase):
     self.assertEqual(self.request(path)[0], 404)
   for path in ("/.well-known/oauth-protected-resource/other", "/api/v1/datasources", "/internal/replica", "/health"):
    self.assertEqual(self.request(path, {"X-Test-Enabled": "yes"})[0], 404, path)
+
+ def test_identity_redirects_preserve_large_response_headers(self):
+  # A Keycloak redirect can include several cookies even with proxy_buffering off.
+  prefix = "/identity/realms/data-fabric/"
+  expected = ["synthetic%d=" % i + "x" * 2400 + "; Path=/identity/; Secure; HttpOnly" for i in range(4)]
+  for method, path in (
+   ("GET", "protocol/openid-connect/auth"),
+   ("GET", "protocol/openid-connect/registrations"),
+   ("POST", "login-actions/authenticate"),
+   ("POST", "protocol/openid-connect/logout/logout-confirm"),
+  ):
+   with self.subTest(path=path):
+    status, headers, _ = self.request(prefix + path, method=method)
+    self.assertEqual(status, 302)
+    self.assertEqual(headers.get("Location"), "https://fabric.example/signup/complete")
+    self.assertEqual(headers.get_all("Set-Cookie"), expected)
 
  def test_registration_entry_pages_preserve_actions(self):
   status, headers, body = self.request("/register")

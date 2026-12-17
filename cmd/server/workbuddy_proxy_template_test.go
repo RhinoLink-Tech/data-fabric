@@ -34,6 +34,20 @@ func TestWorkBuddyIdentityProxyContract(t *testing.T) {
 			t.Errorf("template and test fixture must expose %q", route)
 		}
 	}
+	for name, config := range map[string]string{"template": text, "fixture": string(fixture)} {
+		for _, route := range []string{
+			"location = /identity/realms/data-fabric/protocol/openid-connect/logout/logout-confirm",
+			"location = /identity/realms/data-fabric/protocol/openid-connect/registrations",
+			"location ~ ^/identity/realms/data-fabric/protocol/openid-connect/(auth|token|certs|userinfo|logout)$",
+			"location ^~ /identity/realms/data-fabric/login-actions/",
+		} {
+			_, rest, found := strings.Cut(config, route+" {")
+			block, _, closed := strings.Cut(rest, "}")
+			if !found || !closed || !strings.Contains(block, "proxy_buffer_size 16k;") {
+				t.Errorf("%s: missing response header buffer for %s", name, route)
+			}
+		}
+	}
 	location := func(path string) string {
 		prefix := "  location = " + path + " {"
 		for _, line := range strings.Split(text, "\n") {

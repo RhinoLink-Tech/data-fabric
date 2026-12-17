@@ -33,10 +33,18 @@ proxy timeout can turn an otherwise valid idle stream into an `unexpected EOF`
 or public `520`, adding avoidable delay before a client retries a normal tool
 call. Do not broaden the route allowlist to solve a timeout.
 
+If an authorization request returns 502 only for some sign-ins, compare the
+identity service and the rendered proxy using synthetic OAuth state. Several
+Keycloak cookies and a redirect can exceed Nginx's default response header
+buffer. Keep the 16 KiB header buffer on the four authentication routes even
+when response buffering is off. Check any additional HTTP proxies in the path.
+Avoid logging OAuth parameters, cookies, or redirect URLs.
+
 To check the template contract and the disposable Keycloak, SMTP, PostgreSQL, MCP and restricted-proxy flows:
 
 ```sh
 go test ./cmd/server -run TestWorkBuddyIdentityProxyContract
+python3 scripts/test-workbuddy-oauth-proxy.py
 python3 scripts/test-workbuddy-self-service-identity.py
 ```
 
