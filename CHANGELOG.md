@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - Give actionable, secret-safe failure guidance for the experimental SQLite snapshot wrapper, while retaining its existing safety checks (#931).
 
 ### Fixed
+- Trim one trailing statement terminator before GaussDB batch pagination, recognize dollar-quoted strings (`$$...$$` and `$tag$...$tag$`), refuse multiple statements or trailing non-comment tokens, and keep trailing `--` comments from swallowing the appended page clause (#748).
 - Preserve Keycloak's configured registration profile fields, terms and reCAPTCHA in the optional Data Fabric identity theme.
 - Harden experimental SQLite snapshot operations: refuse paused or restarting selected services, bound Docker commands, and preserve the primary failure when cleanup also fails. Timed-out containers may still run; ownership-safe temporary-file cleanup remains open (#933, #934, #938, #927).
 - Generate new local MCP test certificates as server end entities so clients such as Codex can trust them; preserve existing certificates and keys unchanged (#926).
