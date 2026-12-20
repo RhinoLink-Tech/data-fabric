@@ -18,6 +18,18 @@ var errMultipleStatements = errors.New("batch pagination accepts a single statem
 // terminators. A terminator followed by anything other than whitespace or
 // comments means the input holds more than one statement, which is refused.
 func trimStatementTerminator(query string) (string, error) {
+	return scanStatementTerminator(query, false)
+}
+
+// trimGaussDBStatementTerminator is trimStatementTerminator plus GaussDB's
+// PostgreSQL-style dollar-quoted strings ($$...$$ and $tag$...$tag$). DaMeng
+// does not support dollar quoting, so its path deliberately keeps the plain
+// scanner.
+func trimGaussDBStatementTerminator(query string) (string, error) {
+	return scanStatementTerminator(query, true)
+}
+
+func scanStatementTerminator(query string, dollarQuotedStrings bool) (string, error) {
 	query = strings.TrimSpace(query)
 	terminator := -1
 	lastLineStart, lastLineEnd := -1, -1
@@ -66,6 +78,16 @@ func trimStatementTerminator(query string) (string, error) {
 				return "", errors.New("unterminated SQL block comment")
 			}
 			i += end + 3
+		case dollarQuotedStrings && c == '$':
+			delimiter, ok := dollarQuoteDelimiter(query, i)
+			if !ok {
+				continue
+			}
+			end := strings.Index(query[i+len(delimiter):], delimiter)
+			if end < 0 {
+				return "", errors.New("unterminated dollar-quoted string")
+			}
+			i += 2*len(delimiter) + end - 1
 		case c == ';':
 			terminator = i
 		}
@@ -86,4 +108,41 @@ func trimStatementTerminator(query string) (string, error) {
 
 func isSQLSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v'
+}
+
+// dollarQuoteDelimiter returns the opening $$ or $tag$ delimiter at start, if
+// the dollar sign begins a dollar-quoted string. A delimiter glued to the end
+// of an identifier or parameter is part of that token instead.
+func dollarQuoteDelimiter(query string, start int) (string, bool) {
+	if start > 0 && isSQLIdentifierByte(query[start-1]) {
+		return "", false
+	}
+	j := start + 1
+	if j < len(query) && query[j] == '$' {
+		return "$$", true
+	}
+	if j >= len(query) || !isDollarTagStart(query[j]) {
+		return "", false
+	}
+	j++
+	for j < len(query) && isDollarTagPart(query[j]) {
+		j++
+	}
+	if j < len(query) && query[j] == '$' {
+		return query[start : j+1], true
+	}
+	return "", false
+}
+
+func isSQLIdentifierByte(c byte) bool {
+	return c == '_' || c == '$' || c >= 0x80 ||
+		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+func isDollarTagStart(c byte) bool {
+	return c == '_' || c >= 0x80 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isDollarTagPart(c byte) bool {
+	return isDollarTagStart(c) || (c >= '0' && c <= '9')
 }
