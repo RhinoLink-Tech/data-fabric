@@ -2,10 +2,15 @@ package auditlog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/RhinoLink-Tech/data-fabric/internal/middleware"
 )
 
 // blockingRecorder simulates an audit database that is slow to acknowledge a
@@ -204,4 +209,59 @@ func TestAsyncRecorderForwardsFingerprint(t *testing.T) {
 	if got := f.Fingerprint("SELECT 1"); got != "fp-SELECT 1" {
 		t.Errorf("Fingerprint = %q, want the wrapped store's result forwarded", got)
 	}
+}
+
+// failingRecorder rejects every write the async worker attempts, like a
+// metadata database that is stopped for fault injection.
+type failingRecorder struct{}
+
+func (failingRecorder) Record(context.Context, Event) error {
+	return errors.New("metadata database is stopped")
+}
+
+// The audit persist-failure metric is labeled by the transport the event came
+// from (reference acceptance A27 keys on transport="rest" growing during a
+// metadata outage). The async worker must keep the event's label instead of
+// recording failures under an invented transport.
+func TestAsyncRecorderFailureKeepsEventTransportLabel(t *testing.T) {
+	middleware.InitMetrics()
+	ar := NewAsyncRecorder(failingRecorder{}, 1)
+	if err := ar.Record(context.Background(), Event{Transport: "rest", Operation: "GET /api/v1/health"}); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	ar.Close() // drains the queue; the worker's write fails and records one failure.
+
+	if got := auditPersistenceFailureTotal(t, "rest"); got != 1 {
+		t.Fatalf("audit persist failures for transport=%q = %g, want 1", "rest", got)
+	}
+	if other := auditPersistenceFailureTotal(t, "other"); other != 0 {
+		t.Fatalf("audit persist failures under the fallback transport %q = %g, want 0", "other", other)
+	}
+}
+
+func auditPersistenceFailureTotal(t *testing.T, transport string) float64 {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatalf("gather metrics: %v", err)
+	}
+	for _, family := range families {
+		if family.GetName() != "data_fabric_audit_persist_failures_total" {
+			continue
+		}
+		var total float64
+		for _, metric := range family.GetMetric() {
+			value := ""
+			for _, label := range metric.GetLabel() {
+				if label.GetName() == "transport" {
+					value = label.GetValue()
+				}
+			}
+			if value == transport {
+				total += metric.GetCounter().GetValue()
+			}
+		}
+		return total
+	}
+	return 0
 }

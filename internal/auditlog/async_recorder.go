@@ -113,7 +113,7 @@ func (ar *AsyncRecorder) persist(event Event) {
 	ctx, cancel := context.WithTimeout(context.Background(), asyncPersistTimeout)
 	defer cancel()
 	if err := ar.inner.Record(ctx, event); err != nil {
-		middleware.RecordAuditPersistenceFailure("async")
-		slog.ErrorContext(context.Background(), "failed to persist audit event", "error", err)
+		middleware.RecordAuditPersistenceFailure(event.Transport)
+		slog.ErrorContext(context.Background(), "failed to persist audit event", "transport", event.Transport, "error", err)
 	}
 }
