@@ -26,6 +26,13 @@ func (r describeTableRepo) GetByID(context.Context, string) (*model.DataSource, 
 	return r.source, r.err
 }
 
+// GetForRevalidation is the decryption-free status/access re-check used on
+// streaming and native-cursor pagination continuations; the fixture source has
+// no secrets to skip, so the snapshot is the same as GetByID's.
+func (r describeTableRepo) GetForRevalidation(context.Context, string) (*model.DataSource, error) {
+	return r.source, r.err
+}
+
 type stubTableDescriber struct {
 	table       *metadata.TableSchema
 	err         error
