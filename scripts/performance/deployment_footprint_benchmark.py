@@ -62,6 +62,7 @@ def jwt_token(secret: str) -> str:
         "roles": ["admin"],
         "sub": "footprint-benchmark-admin",
         "iss": "data-fabric",
+        "aud": "data-fabric",
         "iat": now,
         "nbf": now,
         "exp": now + 3600,

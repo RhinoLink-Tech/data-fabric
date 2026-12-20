@@ -801,7 +801,9 @@ def command_token(args):
     if not user or len(user) > 128 or not username or len(username) > 128 or len(tenant) > 128:
         raise OnboardingError("user, username and tenant must be non-empty (except tenant) and at most 128 characters")
     now = int(time.time())
-    claims = {"userId": user, "tenantId": tenant, "username": username, "roles": ["admin"] if args.admin else [], "iss": "data-fabric", "sub": user, "iat": now, "nbf": now, "exp": now + args.ttl_minutes * 60}
+    # Realm binding: ValidateToken (internal/security/jwt.go) requires issuer
+    # AND audience "data-fabric"; a token without `aud` is rejected with 401.
+    claims = {"userId": user, "tenantId": tenant, "username": username, "roles": ["admin"] if args.admin else [], "iss": "data-fabric", "aud": "data-fabric", "sub": user, "iat": now, "nbf": now, "exp": now + args.ttl_minutes * 60}
     header = b64url(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8"))
     payload = b64url(json.dumps(claims, separators=(",", ":")).encode("utf-8"))
     signing_input = f"{header}.{payload}".encode("ascii")
