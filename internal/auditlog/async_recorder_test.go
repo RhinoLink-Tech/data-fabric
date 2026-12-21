@@ -180,6 +180,110 @@ func TestAsyncRecorderRejectsRecordAfterClose(t *testing.T) {
 	}
 }
 
+func TestAsyncRecorderConcurrentCloseDrainsAcceptedEvents(t *testing.T) {
+	for iteration := 0; iteration < 100; iteration++ {
+		inner := &countingRecorder{}
+		ar := NewAsyncRecorder(inner, 2)
+		var accepted sync.WaitGroup
+		var producers sync.WaitGroup
+		var acceptedMu sync.Mutex
+		acceptedCount := 0
+		start := make(chan struct{})
+		for i := 0; i < 16; i++ {
+			producers.Add(1)
+			go func() {
+				defer producers.Done()
+				<-start
+				if ar.Record(context.Background(), Event{Operation: "concurrent"}) == nil {
+					acceptedMu.Lock()
+					acceptedCount++
+					acceptedMu.Unlock()
+				}
+			}()
+		}
+		accepted.Add(1)
+		go func() { defer accepted.Done(); <-start; ar.Close() }()
+		close(start)
+		producers.Wait()
+		accepted.Wait()
+		inner.mu.Lock()
+		got := len(inner.records)
+		inner.mu.Unlock()
+		if got != acceptedCount {
+			t.Fatalf("persisted %d events; accepted %d", got, acceptedCount)
+		}
+	}
+}
+
+func TestAsyncRecorderCloseWakesBlockedProducer(t *testing.T) {
+	inner := newBlockingRecorder()
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(inner.release) }) }
+	defer release()
+	ar := NewAsyncRecorder(inner, 1)
+	if err := ar.Record(context.Background(), Event{Transport: "mcp", Operation: "in-flight"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-inner.entered:
+	case <-time.After(time.Second):
+		t.Fatal("worker never started persisting")
+	}
+	if err := ar.Record(context.Background(), Event{Transport: "mcp", Operation: "queued"}); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- ar.Record(context.Background(), Event{Operation: "blocked"}) }()
+	select {
+	case err := <-result:
+		t.Fatalf("producer unexpectedly returned before shutdown: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	closed := make(chan struct{})
+	go func() { ar.Close(); close(closed) }()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("blocked producer unexpectedly accepted after close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("close did not wake the blocked producer")
+	}
+	release()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("close did not finish draining the queue")
+	}
+}
+
+func TestAsyncRecorderCloseCancelsSlowDrain(t *testing.T) {
+	inner := newBlockingRecorder()
+	ar := NewAsyncRecorder(inner, 1)
+	ar.drainTimeout = 20 * time.Millisecond
+	if err := ar.Record(context.Background(), Event{Transport: "mcp", Operation: "in-flight"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-inner.entered:
+	case <-time.After(time.Second):
+		t.Fatal("worker never started persisting")
+	}
+	if err := ar.Record(context.Background(), Event{Transport: "mcp", Operation: "queued"}); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan struct{})
+	go func() { ar.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("close did not cancel a slow drain")
+	}
+	if got := inner.count(); got != 0 {
+		t.Fatalf("persisted %d events after cancellation, want zero", got)
+	}
+}
+
 // fingerprinterInner mimics a Store so the forwarding test uses no database.
 type fingerprinterInner struct {
 	query string

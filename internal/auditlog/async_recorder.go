@@ -15,17 +15,27 @@ import (
 // at shutdown cannot cancel an otherwise-valid record.
 const asyncPersistTimeout = 5 * time.Second
 
+// asyncDrainTimeout bounds graceful shutdown if the store honors cancellation.
+const asyncDrainTimeout = 10 * time.Second
+
 // AsyncRecorder implements Recorder by handing events to a single worker
 // goroutine, so a slow audit database never delays the HTTP response (S2).
 // Record enqueues the event and returns immediately; the worker persists each
 // event to the wrapped recorder with its own deadline. Close stops accepting
-// events and drains the queue, so graceful shutdown loses no records.
+// events and attempts to drain the queue; persistence errors are logged and
+// counted, but are not retried.
 type AsyncRecorder struct {
-	inner  Recorder
-	queue  chan Event
-	closed chan struct{}
-	done   chan struct{}
-	once   sync.Once
+	inner        Recorder
+	queue        chan Event
+	closed       chan struct{}
+	drain        chan struct{}
+	done         chan struct{}
+	once         sync.Once
+	mu           sync.Mutex
+	inflight     sync.WaitGroup
+	ctx          context.Context
+	cancel       context.CancelFunc
+	drainTimeout time.Duration
 }
 
 // NewAsyncRecorder wraps inner with a bounded write queue. queueSize bounds
@@ -38,25 +48,35 @@ func NewAsyncRecorder(inner Recorder, queueSize int) *AsyncRecorder {
 	if queueSize < 1 {
 		queueSize = 1
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	ar := &AsyncRecorder{
-		inner:  inner,
-		queue:  make(chan Event, queueSize),
-		closed: make(chan struct{}),
-		done:   make(chan struct{}),
+		inner:        inner,
+		queue:        make(chan Event, queueSize),
+		closed:       make(chan struct{}),
+		drain:        make(chan struct{}),
+		done:         make(chan struct{}),
+		ctx:          ctx,
+		cancel:       cancel,
+		drainTimeout: asyncDrainTimeout,
 	}
 	go ar.run()
 	return ar
 }
 
 // Record enqueues the event for asynchronous persistence. It returns as soon
-// as the event is queued (or the queue is full) and never waits for the
-// database. A held event is returned only after the recorder is closed.
+// as the event is queued; if the queue is full it waits for space, cancellation,
+// or closure.
 func (ar *AsyncRecorder) Record(ctx context.Context, event Event) error {
+	ar.mu.Lock()
 	select {
 	case <-ar.closed:
+		ar.mu.Unlock()
 		return fmt.Errorf("audit recorder is closed")
 	default:
 	}
+	ar.inflight.Add(1)
+	ar.mu.Unlock()
+	defer ar.inflight.Done()
 	select {
 	case ar.queue <- event:
 		return nil
@@ -78,24 +98,52 @@ func (ar *AsyncRecorder) Fingerprint(query string) string {
 	return f.Fingerprint(query)
 }
 
-// Close stops accepting new events and blocks until every already-queued event
-// has been persisted (or its own deadline expired). Close is idempotent.
+// Close stops accepting events and attempts to drain the queue. After the drain
+// deadline, pending writes are cancelled and remaining events are counted as
+// failures. The underlying recorder must honor context cancellation. Close is
+// idempotent.
 func (ar *AsyncRecorder) Close() {
 	ar.once.Do(func() {
+		ar.mu.Lock()
 		close(ar.closed)
-		<-ar.done
+		ar.mu.Unlock()
+		// Wake blocked producers first. Wait until each sender has exited before
+		// the worker begins its final drain, so an accepted event cannot arrive
+		// after the queue has been drained.
+		ar.inflight.Wait()
+		close(ar.drain)
+		timer := time.NewTimer(ar.drainTimeout)
+		defer timer.Stop()
+		select {
+		case <-ar.done:
+		case <-timer.C:
+			ar.cancel()
+			<-ar.done
+		}
+		ar.cancel()
 	})
 }
 
 func (ar *AsyncRecorder) run() {
 	defer close(ar.done)
 	for {
+		if ar.ctx.Err() != nil {
+			ar.discardQueued()
+			return
+		}
 		select {
 		case event := <-ar.queue:
 			ar.persist(event)
-		case <-ar.closed:
-			// Drain everything still queued; nothing is lost at shutdown.
+		case <-ar.ctx.Done():
+			ar.discardQueued()
+			return
+		case <-ar.drain:
+			// All producers have exited, so no more events can arrive.
 			for {
+				if ar.ctx.Err() != nil {
+					ar.discardQueued()
+					return
+				}
 				select {
 				case event := <-ar.queue:
 					ar.persist(event)
@@ -107,10 +155,26 @@ func (ar *AsyncRecorder) run() {
 	}
 }
 
+func (ar *AsyncRecorder) discardQueued() {
+	count := 0
+	for {
+		select {
+		case event := <-ar.queue:
+			middleware.RecordAuditPersistenceFailure(event.Transport)
+			count++
+		default:
+			if count > 0 {
+				slog.Error("discarded queued audit events after shutdown deadline", "count", count)
+			}
+			return
+		}
+	}
+}
+
 // persist writes a single event with a worker-owned deadline, detached from any
 // request context so cancellation cannot strand the audit record.
 func (ar *AsyncRecorder) persist(event Event) {
-	ctx, cancel := context.WithTimeout(context.Background(), asyncPersistTimeout)
+	ctx, cancel := context.WithTimeout(ar.ctx, asyncPersistTimeout)
 	defer cancel()
 	if err := ar.inner.Record(ctx, event); err != nil {
 		middleware.RecordAuditPersistenceFailure(event.Transport)

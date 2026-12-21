@@ -122,16 +122,15 @@ func TestBuildConnectionFailoverQuotesSpecialCharacters(t *testing.T) {
 
 func TestSubscriptionConninfoEncodesForSQL(t *testing.T) {
 	host, user := "hd b", "rep 'user' \\x"
-	enc := subscriptionConninfo(host, user)
-
-	// Every apostrophe in the encoded value must be doubled: a lone one would
-	// terminate the CONNECTION '...' SQL string literal early.
-	if got := strings.ReplaceAll(enc, "''", ""); strings.Contains(got, "'") {
-		t.Fatalf("subscription conninfo %q contains an unescaped apostrophe that would break out of the SQL literal", enc)
+	literal := strings.TrimSpace(subscriptionConninfo(host, user))
+	// Backslashes require an explicit escape string with doubled backslashes;
+	// doubling only apostrophes is unsafe when standard_conforming_strings is off.
+	if !strings.HasPrefix(literal, "E'") || !strings.HasSuffix(literal, "'") {
+		t.Fatalf("subscription conninfo %q must be an explicit SQL escape string", literal)
 	}
 
-	// Undoing the SQL literal escaping must give a libpq conninfo that round-trips.
-	conninfo := strings.ReplaceAll(enc, "''", "'")
+	// Decode the SQL escape string and use libpq's parser for the conninfo.
+	conninfo := strings.NewReplacer("''", "'", "\\\\", "\\").Replace(literal[2 : len(literal)-1])
 	parsed, err := pq.NewConfig(conninfo)
 	if err != nil {
 		t.Fatalf("libpq rejected subscription conninfo %q: %v", conninfo, err)

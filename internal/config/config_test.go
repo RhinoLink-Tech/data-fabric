@@ -69,6 +69,46 @@ func TestSecretsFromEnv(t *testing.T) {
 	}
 }
 
+func TestAuditAndLocalJWTCompatibilityDefaults(t *testing.T) {
+	resetViper(t)
+	t.Setenv("AUDIT_ASYNC_ENABLED", "")
+	t.Setenv("AUDIT_FINGERPRINT_SECRET", "")
+	t.Setenv("SECURITY_LOCAL_JWT_REQUIRE_REALM", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Audit.AsyncEnabled || cfg.Audit.FingerprintSecret != "" || cfg.Security.LocalJWTRequireRealm {
+		t.Fatal("audit and local JWT compatibility options must remain disabled by default")
+	}
+}
+
+func TestAuditAndLocalJWTEnvironment(t *testing.T) {
+	resetViper(t)
+	t.Setenv("AUDIT_ASYNC_ENABLED", "true")
+	t.Setenv("AUDIT_FINGERPRINT_SECRET", "separate-key")
+	t.Setenv("SECURITY_LOCAL_JWT_REQUIRE_REALM", "true")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Audit.AsyncEnabled || cfg.Audit.FingerprintSecret != "separate-key" || !cfg.Security.LocalJWTRequireRealm {
+		t.Fatal("audit and local JWT environment overrides were not applied")
+	}
+}
+
+func TestCORSAllowedOriginsEnvironment(t *testing.T) {
+	resetViper(t)
+	t.Setenv("CORS_ALLOWED_ORIGINS", "https://app.example,https://admin.example")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.CORS.AllowedOrigins) != 2 || cfg.CORS.AllowedOrigins[0] != "https://app.example" || cfg.CORS.AllowedOrigins[1] != "https://admin.example" {
+		t.Fatalf("CORS allowed origins = %v, want both environment values", cfg.CORS.AllowedOrigins)
+	}
+}
+
 func TestLegacyAudienceFromEnvironment(t *testing.T) {
 	resetViper(t)
 	t.Setenv("MCP_OIDC_LEGACY_AUDIENCE", "data-fabric-mcp")

@@ -758,13 +758,15 @@ func (cp *ConnectionPool) HealthCheck(ctx context.Context) map[string]bool {
 	results := make(map[string]bool)
 
 	for id, db := range snapshot {
-		if err := db.PingContext(ctx); err != nil {
-			cp.setHealth(id, false)
-			results[id] = false
-		} else {
-			cp.setHealth(id, true)
-			results[id] = true
+		healthy := db.PingContext(ctx) == nil
+		// The source may have been replaced or removed during the network call.
+		// Only publish a result for the exact handle that was checked.
+		cp.mutex.RLock()
+		if cp.pools[id] == db {
+			cp.setHealth(id, healthy)
+			results[id] = healthy
 		}
+		cp.mutex.RUnlock()
 	}
 
 	return results

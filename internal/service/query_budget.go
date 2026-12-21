@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
@@ -104,8 +105,25 @@ func (ss *streamingService) discardBudgetSession(session *StreamingSession) {
 	ss.stats.RecordBudgetExceeded()
 }
 
+type pageByteCounter struct{ bytes int64 }
+
+func (c *pageByteCounter) Write(p []byte) (int, error) {
+	c.bytes += int64(len(p))
+	return len(p), nil
+}
+
 func (budget *queryBudgetState) accountPage(columns []model.ColumnInfo, entries []*[]interface{}) error {
-	pageBytes := pageJSONSizeUpperBound(columns, entries)
+	// Encode directly to a counting writer: this avoids copying the encoded
+	// payload while retaining json.Marshal's exact length and error behavior.
+	var counter pageByteCounter
+	err := json.NewEncoder(&counter).Encode(struct {
+		Columns []model.ColumnInfo `json:"columns"`
+		Entries []*[]interface{}   `json:"entries"`
+	}{Columns: columns, Entries: entries})
+	if err != nil {
+		return err
+	}
+	pageBytes := counter.bytes - 1 // Encoder adds one newline; Marshal does not.
 
 	nextRows := budget.rows + int64(len(entries))
 	nextBytes := budget.bytes + pageBytes

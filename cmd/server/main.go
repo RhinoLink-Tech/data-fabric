@@ -230,7 +230,7 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 	healthChecker := database.NewHealthChecker(connPool)
 
 	// Initialize security
-	jwtManager := security.NewJWTManager(cfg.Security.JWTSecret, cfg.Security.JWTExpiration)
+	jwtManager := security.NewJWTManager(cfg.Security.JWTSecret, cfg.Security.JWTExpiration, cfg.Security.LocalJWTRequireRealm)
 	authMiddleware := security.NewAuthMiddleware(jwtManager)
 
 	// Initialize rate limiting
@@ -309,18 +309,19 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 		tablePolicyController = controller.NewTablePolicyController(tablePolicyManager)
 	}
 
-	// Audit events are persisted off the REST request path (S2). The recorder
-	// backs onto a bounded queue drained by a worker, so a slow metadata
-	// database never delays an HTTP response. The drain is registered after
-	// closeGatewayResources (line 224) so LIFO ordering flushes queued events
-	// before the database closes. MCP keeps a synchronous recorder; its writes
-	// report directly to the caller instead of being deferred.
-	var auditRecorder auditlog.Recorder = auditStore
+	// Keep synchronous REST auditing by default. The explicitly opted-in
+	// in-memory queue trades crash durability for reduced request latency.
+	// Its deferred drain runs before the metadata database closes. MCP remains
+	// synchronous.
+	var auditRecorder auditlog.Recorder
 	flushAuditRecorder := func() {}
 	if auditStore != nil {
-		recorder := auditlog.NewAsyncRecorder(auditStore, auditQueueSize)
-		auditRecorder = recorder
-		flushAuditRecorder = recorder.Close
+		auditRecorder = auditStore
+		if cfg.Audit.AsyncEnabled {
+			recorder := auditlog.NewAsyncRecorder(auditStore, auditQueueSize)
+			auditRecorder = recorder
+			flushAuditRecorder = recorder.Close
+		}
 	}
 	defer flushAuditRecorder()
 
@@ -407,10 +408,10 @@ func auditFingerprintSecret(cfg *config.Config) string {
 	if cfg == nil {
 		return ""
 	}
-	if key := strings.TrimSpace(cfg.Audit.FingerprintSecret); key != "" {
+	if key := cfg.Audit.FingerprintSecret; strings.TrimSpace(key) != "" {
 		return key
 	}
-	return strings.TrimSpace(cfg.Security.JWTSecret)
+	return cfg.Security.JWTSecret
 }
 
 func initializeAuditStore(db *gorm.DB, cfg *config.Config) (*auditlog.Store, error) {
@@ -795,7 +796,7 @@ func newMCPTokenValidator(ctx context.Context, cfg *config.Config) (mcp.MCPToken
 		}
 		return security.NewOIDCTokenValidator(ctx, oidcConfig)
 	}
-	return security.NewJWTManager(cfg.Security.JWTSecret, cfg.Security.JWTExpiration), nil
+	return security.NewJWTManager(cfg.Security.JWTSecret, cfg.Security.JWTExpiration, cfg.Security.LocalJWTRequireRealm), nil
 }
 
 func observeMCPHTTP(handler http.Handler) http.Handler {

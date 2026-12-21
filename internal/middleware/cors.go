@@ -18,12 +18,12 @@ func Cors(allowedOrigins ...string) gin.HandlerFunc {
 			// header cannot bless any web page; Vary: Origin keeps shared caches
 			// from serving one origin's response to another.
 			c.Header("Access-Control-Allow-Origin", origin)
-			c.Header("Vary", "Origin")
+			c.Writer.Header().Add("Vary", "Origin")
 		default:
 			// A disallowed origin gets no allow header, so the browser refuses
 			// to read the response; an originless request is same-origin or a
 			// non-browser client and needs none.
-			c.Header("Vary", "Origin")
+			c.Writer.Header().Add("Vary", "Origin")
 		}
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, X-Correlation-ID")

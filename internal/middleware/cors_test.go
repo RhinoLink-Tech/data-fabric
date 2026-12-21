@@ -99,6 +99,27 @@ func TestCorsAllowlistEchoesOnlyConfiguredOrigins(t *testing.T) {
 	}
 }
 
+func TestCorsAllowlistPreservesExistingVary(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Header("Vary", "Accept-Encoding")
+		c.Next()
+	}, Cors("https://app.example"))
+	router.GET("/resource", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	for _, origin := range []string{"https://app.example", "https://other.example"} {
+		r := httptest.NewRequest(http.MethodGet, "/resource", nil)
+		r.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, r)
+		vary := strings.Join(rec.Header().Values("Vary"), ", ")
+		if !strings.Contains(vary, "Accept-Encoding") || !strings.Contains(vary, "Origin") {
+			t.Errorf("origin %q: Vary = %q, want Accept-Encoding and Origin", origin, vary)
+		}
+	}
+}
+
 func TestCors(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

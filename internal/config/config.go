@@ -52,6 +52,7 @@ func (c RoutingConfig) DrainTimeout() time.Duration {
 type AuditConfig struct {
 	Enabled       bool `mapstructure:"enabled"`
 	RetentionDays int  `mapstructure:"retention_days"`
+	AsyncEnabled  bool `mapstructure:"async_enabled"`
 	// FingerprintSecret keys the HMAC digests written into audit_events. It is
 	// separate from the JWT secret so rotating/regenerating one does not
 	// invalidate the other's stored material. An empty value falls back to the
@@ -83,12 +84,13 @@ type DatabaseConfig struct {
 }
 
 type SecurityConfig struct {
-	JWTSecret          string        `mapstructure:"jwt_secret"`
-	JWTExpiration      time.Duration `mapstructure:"jwt_expiration"`
-	RateLimitPerMinute int           `mapstructure:"rate_limit_per_minute"`
-	RateLimitBurst     int           `mapstructure:"rate_limit_burst"`
-	EnableAuth         bool          `mapstructure:"enable_auth"`
-	EnableRateLimit    bool          `mapstructure:"enable_rate_limit"`
+	JWTSecret            string        `mapstructure:"jwt_secret"`
+	JWTExpiration        time.Duration `mapstructure:"jwt_expiration"`
+	LocalJWTRequireRealm bool          `mapstructure:"local_jwt_require_realm"`
+	RateLimitPerMinute   int           `mapstructure:"rate_limit_per_minute"`
+	RateLimitBurst       int           `mapstructure:"rate_limit_burst"`
+	EnableAuth           bool          `mapstructure:"enable_auth"`
+	EnableRateLimit      bool          `mapstructure:"enable_rate_limit"`
 	// EnforceReadOnly opens database sessions read-only where the engine
 	// supports it (#20). It cannot be disabled in release mode.
 	EnforceReadOnly bool `mapstructure:"enforce_read_only"`
@@ -182,9 +184,13 @@ func setDefaults() {
 	viper.SetDefault("security.enable_auth", true)
 	viper.SetDefault("security.enable_rate_limit", true)
 	viper.SetDefault("security.enforce_read_only", true)
+	viper.SetDefault("security.local_jwt_require_realm", false)
+	viper.SetDefault("cors.allowed_origins", []string{})
 
 	// Audit events are persisted in the metadata database by default.
 	viper.SetDefault("audit.enabled", true)
+	viper.SetDefault("audit.async_enabled", false)
+	viper.SetDefault("audit.fingerprint_secret", "")
 	viper.SetDefault("audit.retention_days", 90)
 
 	// Logging defaults

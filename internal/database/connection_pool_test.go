@@ -589,6 +589,35 @@ func TestHealthCheckPingsWithoutHoldingPoolLock(t *testing.T) {
 	}
 }
 
+func TestHealthCheckDoesNotPublishStalePoolResult(t *testing.T) {
+	pool := NewConnectionPool(NewDriverRegistry(), nil, nil, false)
+	entered, release := make(chan struct{}), make(chan struct{})
+	old := sql.OpenDB(blockingPingConnector{entered: entered, release: release})
+	defer old.Close()
+	pool.pools["ds-1"] = old
+	done := make(chan map[string]bool, 1)
+	go func() { done <- pool.HealthCheck(context.Background()) }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("ping did not start")
+	}
+	replacement := sql.OpenDB(pingableConnector{})
+	defer replacement.Close()
+	pool.mutex.Lock()
+	pool.pools["ds-1"] = replacement
+	pool.setHealth("ds-1", false)
+	pool.mutex.Unlock()
+	close(release)
+	results := <-done
+	if _, ok := results["ds-1"]; ok {
+		t.Fatalf("returned stale health result: %v", results)
+	}
+	if pool.IsHealthy("ds-1") {
+		t.Fatal("old health check overwrote replacement status")
+	}
+}
+
 func TestRotateTokenUsesConfiguredGoogleOAuthProvider(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {

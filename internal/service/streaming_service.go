@@ -547,8 +547,8 @@ func (ss *streamingService) FetchStreamChunk(ctx context.Context, streamID strin
 
 // scanPointerPool recycles the transient column-scan buffer that fetchStreamChunk
 // fills with &row[i] pointers before each Scan (sweep E4). Every element is
-// overwritten before the next use, so stale pointers into previously-returned
-// rows are dropped on the next fill and no row memory is held past a Put.
+// cleared before returning the buffer to the pool, so it does not keep the
+// previously scanned row alive.
 var scanPointerPool = sync.Pool{
 	New: func() any { return make([]interface{}, 0, 32) },
 }
@@ -614,7 +614,12 @@ func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID strin
 		scanBuf = make([]interface{}, n)
 	}
 	scanBuf = scanBuf[:n]
-	defer scanPointerPool.Put(scanBuf)
+	defer func() {
+		// A pooled interface can otherwise retain the last scanned row and its
+		// values after the caller has finished with the result.
+		clear(scanBuf[:cap(scanBuf)])
+		scanPointerPool.Put(scanBuf[:0])
+	}()
 
 	var rows [][]interface{}
 	if lookahead && stream.pending != nil {

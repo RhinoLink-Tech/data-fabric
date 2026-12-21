@@ -174,6 +174,7 @@ func TestGenerateTokenAndRefreshSetIssuerAndAudience(t *testing.T) {
 
 func TestValidateTokenRejectsForeignIssuerAndAudience(t *testing.T) {
 	jm := newTestJWTManager()
+	jm.requireRealm = true
 	realmToken := func(mutate func(*jwt.RegisteredClaims)) string {
 		t.Helper()
 		rc := jwt.RegisteredClaims{
@@ -212,6 +213,32 @@ func TestValidateTokenRejectsForeignIssuerAndAudience(t *testing.T) {
 				t.Fatalf("token with %s was accepted", name)
 			}
 		})
+	}
+}
+
+func TestLegacyLocalJWTUpgradeAndStrictOptIn(t *testing.T) {
+	jm := newTestJWTManager()
+	legacy := &Claims{UserID: "alice", RegisteredClaims: jwt.RegisteredClaims{
+		Issuer: tokenIssuer, Subject: "alice", ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+	}}
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, legacy).SignedString([]byte(jm.secretKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := jm.ValidateToken(token)
+	if err != nil {
+		t.Fatalf("legacy token rejected by default: %v", err)
+	}
+	refreshed, err := jm.RefreshToken(claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strict := NewJWTManager(jm.secretKey, time.Hour, true)
+	if _, err := strict.ValidateToken(token); err == nil {
+		t.Fatal("strict mode accepted legacy token without audience")
+	}
+	if _, err := strict.ValidateToken(refreshed); err != nil {
+		t.Fatalf("strict mode rejected refreshed token: %v", err)
 	}
 }
 

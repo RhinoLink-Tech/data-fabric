@@ -1,6 +1,10 @@
 package domestic
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/lib/pq"
+)
 
 // Sweep D2: user-supplied conninfo values must be single-quoted and
 // backslash-escaped before concatenation into a libpq DSN. quoteDSNValue is the
@@ -17,11 +21,10 @@ func quoteDSNValue(v string) string {
 }
 
 // subscriptionConninfo builds the CONNECTION argument for CREATE SUBSCRIPTION:
-// a libpq conninfo with every value quoted, then encoded for a single-quoted SQL
-// string literal by doubling apostrophes. A host or replication user containing
-// a space or an apostrophe otherwise truncates the conninfo parse or breaks out
-// of the SQL literal (sweep D2).
+// a libpq conninfo with every value quoted, then encodes it as a PostgreSQL SQL
+// literal. QuoteLiteral also escapes backslashes, including when the server has
+// standard_conforming_strings disabled.
 func subscriptionConninfo(host, replicationUser string) string {
 	conninfo := "host=" + quoteDSNValue(host) + " user=" + quoteDSNValue(replicationUser)
-	return strings.ReplaceAll(conninfo, "'", "''")
+	return pq.QuoteLiteral(conninfo)
 }

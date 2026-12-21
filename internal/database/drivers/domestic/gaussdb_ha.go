@@ -94,9 +94,9 @@ func (m *GaussDBHAManager) SetupStreamingReplication(ctx context.Context, primar
 	// SQL-literal-escaped conninfo so a host or replication user with a space or
 	// an apostrophe cannot truncate the conninfo or break out of the literal
 	// (sweep D2).
-	subSQL := "CREATE SUBSCRIPTION gaussdb_sub CONNECTION '" +
+	subSQL := "CREATE SUBSCRIPTION gaussdb_sub CONNECTION " +
 		subscriptionConninfo(m.driver.config.Host, replicationUser) +
-		"' PUBLICATION gaussdb_pub"
+		" PUBLICATION gaussdb_pub"
 	_, err = standbyDB.ExecContext(ctx, subSQL)
 	if err != nil {
 		return fmt.Errorf("failed to create subscription: %w", err)
