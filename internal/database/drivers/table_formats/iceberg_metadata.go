@@ -1,6 +1,7 @@
 package table_formats
 
 import (
+	"errors"
 	"fmt"
 	"github.com/RhinoLink-Tech/data-fabric/internal/database/drivers/common"
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
@@ -161,15 +162,14 @@ type TableStatistics struct {
 	PartitionSpec    []string
 }
 
-// ParseManifestFile parses an Iceberg manifest file (Avro format)
-func (p *IcebergMetadataParser) ParseManifestFile(manifestPath string) (*IcebergManifest, error) {
-	// Manifest files are in Avro format
-	// This requires Avro decoding which should be implemented using an Avro library
-	// For now, this is a placeholder
+// ErrManifestParsingUnsupported is returned by ParseManifestFile until an Avro manifest reader is implemented.
+var ErrManifestParsingUnsupported = errors.New("iceberg Avro manifest parsing is not supported")
 
-	return &IcebergManifest{
-		Entries: []IcebergManifestEntry{},
-	}, nil
+// ParseManifestFile parses an Iceberg manifest file (Avro format).
+// Until a real Avro manifest reader is implemented, it returns ErrManifestParsingUnsupported
+// rather than reporting an unparsed manifest as a successfully parsed empty manifest.
+func (p *IcebergMetadataParser) ParseManifestFile(manifestPath string) (*IcebergManifest, error) {
+	return nil, fmt.Errorf("parse iceberg manifest %q: %w", manifestPath, ErrManifestParsingUnsupported)
 }
 
 // IcebergManifest represents an Iceberg manifest file
