@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -118,7 +119,9 @@ class ModelEvaluationReviewBundleTests(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden, rendered)
             self.assertIn("raw_result_sha256", rendered)
-            self.assertEqual((output / "review-bundle.json").stat().st_mode & 0o777, 0o600)
+            if os.name == "posix":
+                # Windows cannot represent Unix permission bits in st_mode.
+                self.assertEqual((output / "review-bundle.json").stat().st_mode & 0o777, 0o600)
 
     def test_complete_matching_records_are_mechanically_comparable(self):
         with tempfile.TemporaryDirectory() as directory:

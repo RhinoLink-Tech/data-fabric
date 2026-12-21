@@ -545,6 +545,14 @@ func (ss *streamingService) FetchStreamChunk(ctx context.Context, streamID strin
 	return ss.fetchStreamChunk(ctx, streamID, batchSize, false)
 }
 
+// scanPointerPool recycles the transient column-scan buffer that fetchStreamChunk
+// fills with &row[i] pointers before each Scan (sweep E4). Every element is
+// cleared before returning the buffer to the pool, so it does not keep the
+// previously scanned row alive.
+var scanPointerPool = sync.Pool{
+	New: func() any { return make([]interface{}, 0, 32) },
+}
+
 // fetchStreamChunk retains one lookahead row only for no-count sessions.
 func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID string, batchSize int, lookahead bool) (*StreamChunk, error) {
 	if ctx == nil {
@@ -579,29 +587,40 @@ func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID strin
 	}
 	stream.touch(time.Now())
 
-	watchStop := make(chan struct{})
-	watchDone := make(chan struct{})
 	if stream.CancelFunc != nil {
-		go func() {
-			defer close(watchDone)
-			select {
-			case <-ctx.Done():
-				stream.CancelFunc()
-			case <-watchStop:
-			}
-		}()
-	} else {
-		close(watchDone)
+		// Sweep E3: the former per-fetch watchdog goroutine (a goroutine per
+		// call, alive for the whole fetch even when the ctx was never cancelled)
+		// is replaced by a context.AfterFunc callback. AfterFunc spawns no
+		// goroutine until ctx is actually done, and stop() prevents a
+		// not-yet-started callback when the fetch winds down normally. A stop()
+		// returning false means the callback is already running (the ctx was
+		// cancelled concurrently); not joining is safe because the callback is
+		// exactly stream.CancelFunc — an idempotent cancel that touches no
+		// stream state, only the streamCtx it owns.
+		stop := context.AfterFunc(ctx, stream.CancelFunc)
+		defer stop()
 	}
-	defer func() {
-		close(watchStop)
-		<-watchDone
-	}()
 
 	if err := ctx.Err(); err != nil {
 		_ = ss.closeStreamLocked(streamID, stream)
 		return nil, err
 	}
+	// One pooled scan buffer serves the whole batch (and the lookahead row):
+	// it is refilled with &row[i] before every Scan, so only the row
+	// destination itself needs a fresh allocation per row (sweep E4).
+	n := len(stream.Columns)
+	scanBuf := scanPointerPool.Get().([]interface{})
+	if cap(scanBuf) < n {
+		scanBuf = make([]interface{}, n)
+	}
+	scanBuf = scanBuf[:n]
+	defer func() {
+		// A pooled interface can otherwise retain the last scanned row and its
+		// values after the caller has finished with the result.
+		clear(scanBuf[:cap(scanBuf)])
+		scanPointerPool.Put(scanBuf[:0])
+	}()
+
 	var rows [][]interface{}
 	if lookahead && stream.pending != nil {
 		rows = append(rows, stream.pending)
@@ -620,12 +639,11 @@ func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID strin
 			break
 		}
 
-		row := make([]interface{}, len(stream.Columns))
-		rowPointers := make([]interface{}, len(row))
-		for i := range row {
-			rowPointers[i] = &row[i]
+		row := make([]interface{}, n)
+		for i := range scanBuf {
+			scanBuf[i] = &row[i]
 		}
-		if err := stream.Rows.Scan(rowPointers...); err != nil {
+		if err := stream.Rows.Scan(scanBuf...); err != nil {
 			_ = ss.closeStreamLocked(streamID, stream)
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -642,12 +660,11 @@ func (ss *streamingService) fetchStreamChunk(ctx context.Context, streamID strin
 			return nil, err
 		}
 		if stream.Rows.Next() {
-			pending := make([]interface{}, len(stream.Columns))
-			pointers := make([]interface{}, len(pending))
-			for i := range pending {
-				pointers[i] = &pending[i]
+			pending := make([]interface{}, n)
+			for i := range scanBuf {
+				scanBuf[i] = &pending[i]
 			}
-			if err := stream.Rows.Scan(pointers...); err != nil {
+			if err := stream.Rows.Scan(scanBuf...); err != nil {
 				_ = ss.closeStreamLocked(streamID, stream)
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
@@ -1348,8 +1365,10 @@ func (ss *streamingService) FetchNextBatchWithStreaming(ctx context.Context, cal
 
 	// Re-check the data source on continuation: the source may have been
 	// disabled or deleted since the session was created (#118). A source that
-	// can no longer serve queries also invalidates its engine cursor.
-	datasource, err := ss.datasourceRepo.GetByID(ctx, session.DataSourceID)
+	// can no longer serve queries also invalidates its engine cursor. The active
+	// stream already holds this session's connection, so the re-check needs the
+	// status and access snapshot, not decrypted credentials.
+	datasource, err := ss.datasourceRepo.GetForRevalidation(ctx, session.DataSourceID)
 	if err != nil {
 		if session.budget.expired(time.Now()) {
 			ss.discardBudgetSession(session)

@@ -215,66 +215,6 @@ func ParseConnectionString(connStr string) (*SnowflakeConfig, error) {
 	return nil, fmt.Errorf("invalid connection string format, expected snowflake://...")
 }
 
-// GetConnectionParameters returns connection parameters for logging
-func (c *SnowflakeConfig) GetConnectionParameters() map[string]string {
-	params := map[string]string{
-		"account":  c.Account,
-		"user":     c.User,
-		"database": c.Database,
-		"schema":   c.Schema,
-	}
-
-	if c.Warehouse != "" {
-		params["warehouse"] = c.Warehouse
-	}
-	if c.Role != "" {
-		params["role"] = c.Role
-	}
-	if c.Region != "" {
-		params["region"] = c.Region
-	}
-
-	return params
-}
-
-// SupportsFeature checks if the configuration supports a specific feature
-func (c *SnowflakeConfig) SupportsFeature(feature string) bool {
-	switch feature {
-	case "time_travel":
-		return true
-	case "variant":
-		return true
-	case "arrays":
-		return true
-	case "objects":
-		return true
-	case "semi_structured":
-		return true
-	case "query_acceleration":
-		return true
-	default:
-		return false
-	}
-}
-
-// GetRecommendedWarehouseSize returns recommended warehouse size based on workload
-func GetRecommendedWarehouseSize(workload string) string {
-	switch workload {
-	case "small":
-		return "XSMALL"
-	case "medium":
-		return "SMALL"
-	case "large":
-		return "MEDIUM"
-	case "xlarge":
-		return "LARGE"
-	case "xxlarge":
-		return "XLARGE"
-	default:
-		return "SMALL" // Default
-	}
-}
-
 // ValidateWarehouseSize validates Snowflake warehouse size
 func ValidateWarehouseSize(size string) bool {
 	validSizes := map[string]bool{
@@ -282,18 +222,6 @@ func ValidateWarehouseSize(size string) bool {
 		"XLARGE": true, "XXLARGE": true, "XXXLARGE": true, "XXXXLARGE": true,
 	}
 	return validSizes[strings.ToUpper(size)]
-}
-
-// EstimateQueryCost estimates cost for a query (simplified)
-func EstimateQueryCost(warehouseSize, duration time.Duration) float64 {
-	// Simplified cost estimation based on warehouse size and duration
-	// Actual costs depend on Snowflake pricing and credits
-
-	// Use a default rate
-	rate := 2.0 // Default to SMALL equivalent
-
-	hours := duration.Hours()
-	return hours * rate
 }
 
 // GetSessionParameters returns recommended session parameters
@@ -308,40 +236,4 @@ func (c *SnowflakeConfig) GetSessionParameters() map[string]string {
 	params["CLIENT_RESULT_PREFETCH_THREADS"] = "4"
 
 	return params
-}
-
-// BuildConnectionURL builds a connection URL string
-func (c *SnowflakeConfig) BuildConnectionURL() string {
-	var builder strings.Builder
-
-	builder.WriteString(fmt.Sprintf("%s:%s@%s/%s",
-		c.User,
-		c.Password,
-		c.Account,
-		c.Database,
-	))
-
-	if c.Schema != "" {
-		builder.WriteString("/" + c.Schema)
-	}
-
-	params := make([]string, 0)
-	if c.Warehouse != "" {
-		params = append(params, "warehouse="+c.Warehouse)
-	}
-	if c.Role != "" {
-		params = append(params, "role="+c.Role)
-	}
-
-	if len(params) > 0 {
-		builder.WriteString("?")
-		for i, param := range params {
-			if i > 0 {
-				builder.WriteString("&")
-			}
-			builder.WriteString(param)
-		}
-	}
-
-	return builder.String()
 }

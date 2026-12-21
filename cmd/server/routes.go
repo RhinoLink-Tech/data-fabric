@@ -46,7 +46,7 @@ func newRouter(deps routerDeps) *gin.Engine {
 	// Add middleware
 	router.Use(middleware.AccessLog(gin.DefaultWriter))
 	router.Use(middleware.Recovery(gin.DefaultErrorWriter))
-	router.Use(middleware.Cors())
+	router.Use(middleware.Cors(deps.cfg.CORS.AllowedOrigins...))
 	router.Use(middleware.CorrelationID())
 	router.Use(middleware.PrometheusMiddleware())
 	if deps.cfg.Audit.Enabled && deps.auditRecorder != nil {

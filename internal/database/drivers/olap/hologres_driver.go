@@ -34,7 +34,7 @@ func (hd *HologresDriver) Open(dsn string) (*sql.DB, error) {
 	// Hologres is PostgreSQL-compatible, so we can use the PostgreSQL driver
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to Hologres: %v", err)
+		return nil, fmt.Errorf("failed to connect to Hologres: %w", err)
 	}
 
 	return db, nil
@@ -45,7 +45,7 @@ func (hd *HologresDriver) ValidateDSN(dsn string) error {
 	// Parse DSN and validate its format
 	parsedURL, err := url.Parse(dsn)
 	if err != nil {
-		return fmt.Errorf("invalid DSN format: %v", err)
+		return fmt.Errorf("invalid DSN format: %w", err)
 	}
 
 	// Check if it's using postgresql scheme (since Hologres is PostgreSQL-compatible)
@@ -127,7 +127,7 @@ func (hd *HologresDriver) TestConnection(db *sql.DB) error {
 	var result int
 	err := row.Scan(&result)
 	if err != nil {
-		return fmt.Errorf("failed to execute test query: %v", err)
+		return fmt.Errorf("failed to execute test query: %w", err)
 	}
 
 	if result != 1 {

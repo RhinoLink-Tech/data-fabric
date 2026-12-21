@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/RhinoLink-Tech/data-fabric/internal/database/drivers"
+	"strconv"
 	"strings"
 	"time"
 
@@ -98,12 +99,18 @@ func (d *OscarDriver) BuildDSN(config *model.DataSourceConfig) string {
 		charset = d.config.Charset
 	}
 
-	dsn := fmt.Sprintf("host=%s port=%d dbname=%s user=%s password=%s sslmode=disable client_encoding=%s",
-		config.Host, config.Port, config.Database, config.Username, config.Password, charset)
+	// User-supplied values are single-quoted and backslash-escaped; see the
+	// gaussdb BuildDSN note (sweep D2).
+	dsn := "host=" + quoteDSNValue(config.Host) +
+		" port=" + strconv.Itoa(config.Port) +
+		" dbname=" + quoteDSNValue(config.Database) +
+		" user=" + quoteDSNValue(config.Username) +
+		" password=" + quoteDSNValue(config.Password) +
+		" sslmode=disable client_encoding=" + charset
 
 	// Add schema if specified
 	if d.config != nil && d.config.Schema != "" {
-		dsn += " search_path=" + d.config.Schema
+		dsn += " search_path=" + quoteDSNValue(d.config.Schema)
 	}
 
 	return dsn

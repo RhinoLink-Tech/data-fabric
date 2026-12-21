@@ -28,6 +28,13 @@ func (r federationSourceRepository) GetByID(_ context.Context, id string) (*mode
 	return r.source, nil
 }
 
+// GetForRevalidation shares the seeded source. Continuation re-checks that use
+// the decryption-free lookup must observe the same status and access fields the
+// full lookup returns.
+func (r federationSourceRepository) GetForRevalidation(ctx context.Context, id string) (*model.DataSource, error) {
+	return r.GetByID(ctx, id)
+}
+
 func TestFetchQueryRoutesFederatedRequestAndNormalizesResult(t *testing.T) {
 	queries := make(chan string, 8)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

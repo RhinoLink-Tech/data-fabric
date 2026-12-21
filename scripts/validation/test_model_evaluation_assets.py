@@ -20,7 +20,7 @@ class ModelEvaluationAssetsTests(unittest.TestCase):
             root = Path(directory)
             corpus_dir = root / "docs" / "validation" / "model-evaluation" / "v1"
             corpus_dir.mkdir(parents=True)
-            corpus = json.loads((ROOT / "docs" / "validation" / "model-evaluation" / "v1" / "task-corpus.json").read_text())
+            corpus = json.loads((ROOT / "docs" / "validation" / "model-evaluation" / "v1" / "task-corpus.json").read_text(encoding="utf-8"))
             manifest = json.loads((ROOT / "docs" / "validation" / "model-evaluation" / "v1" / "run-manifest.template.json").read_text())
             fixture_path = root / "deploy" / "mcp" / "sample-source-init.sql"
             fixture_path.parent.mkdir(parents=True)
@@ -37,7 +37,7 @@ class ModelEvaluationAssetsTests(unittest.TestCase):
             target = root / "docs" / "validation" / "model-evaluation" / "v1"
             target.mkdir(parents=True)
             for source in ("task-corpus.json", "run-manifest.template.json"):
-                (target / source).write_text((ROOT / "docs" / "validation" / "model-evaluation" / "v1" / source).read_text(), encoding="utf-8")
+                (target / source).write_text((ROOT / "docs" / "validation" / "model-evaluation" / "v1" / source).read_text(encoding="utf-8"), encoding="utf-8")
             corpus = json.loads((target / "task-corpus.json").read_text())
             corpus["fixture_files"] = {}
             corpus["fixture_files"] = {"docs/validation/model-evaluation/v1/task-corpus.json": "0" * 64}

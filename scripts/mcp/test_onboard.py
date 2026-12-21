@@ -687,5 +687,45 @@ class NonUtf8EnvTests(unittest.TestCase):
         self.assertEqual(env.read_bytes(), before)
 
 
+class ManagementTokenClaimTests(unittest.TestCase):
+    """Minted management tokens must carry the gateway realm binding from
+    internal/security/jwt.go (tokenIssuer/tokenAudience): issuance is signed
+    with iss="data-fabric" already, and ValidateToken additionally requires
+    aud="data-fabric". Any official minting client that omits `aud` is rejected
+    with HTTP 401 on protected REST routes (the pg18 acceptance overlay)."""
+
+    def make_env(self, directory):
+        env = Path(directory) / ".env"
+        env.write_text("JWT_SECRET=" + "m" * 48 + "\n", encoding="utf-8")
+        return env
+
+    def decode_payload(self, token):
+        _, payload64, _ = token.strip().split(".")
+        return json.loads(base64.urlsafe_b64decode(payload64 + "=" * (-len(payload64) % 4)))
+
+    def test_command_token_mints_data_fabric_audience(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.make_env(directory)
+            args = SimpleNamespace(directory=Path(directory), user="pg18-acceptance",
+                                   tenant="quickstart", username=None, ttl_minutes=5, admin=False)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), mock.patch.object(onboard.stat, "S_IMODE", return_value=0o600):
+                self.assertEqual(onboard.command_token(args), 0)
+            payload = self.decode_payload(output.getvalue())
+            self.assertEqual(payload.get("iss"), "data-fabric")
+            self.assertEqual(payload.get("aud"), "data-fabric")
+
+    def test_footprint_benchmark_token_mints_data_fabric_audience(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "deployment_footprint_benchmark",
+            Path(__file__).resolve().parents[1] / "performance" / "deployment_footprint_benchmark.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        payload = self.decode_payload(module.jwt_token("m" * 48))
+        self.assertEqual(payload.get("iss"), "data-fabric")
+        self.assertEqual(payload.get("aud"), "data-fabric")
+
+
 if __name__ == "__main__":
     unittest.main()

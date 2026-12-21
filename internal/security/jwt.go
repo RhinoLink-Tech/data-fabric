@@ -9,10 +9,18 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// New local tokens include the realm claims. Strict validation is opt-in so
+// existing tokens without an audience remain usable during upgrades.
+const (
+	tokenIssuer   = "data-fabric"
+	tokenAudience = "data-fabric"
+)
+
 // JWTManager manages JWT tokens
 type JWTManager struct {
 	secretKey     string
 	tokenDuration time.Duration
+	requireRealm  bool
 }
 
 // Claims represents the JWT claims
@@ -28,10 +36,12 @@ type Claims struct {
 }
 
 // NewJWTManager creates a new JWTManager
-func NewJWTManager(secretKey string, tokenDuration time.Duration) *JWTManager {
+func NewJWTManager(secretKey string, tokenDuration time.Duration, requireRealm ...bool) *JWTManager {
+	strict := len(requireRealm) > 0 && requireRealm[0]
 	return &JWTManager{
 		secretKey:     secretKey,
 		tokenDuration: tokenDuration,
+		requireRealm:  strict,
 	}
 }
 
@@ -53,10 +63,11 @@ func (j *JWTManager) GenerateToken(userID, tenantID, username string, roles []st
 		Username: username,
 		Roles:    roles,
 		RegisteredClaims: jwt.RegisteredClaims{
+			Audience:  jwt.ClaimStrings{tokenAudience},
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(j.tokenDuration)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 			NotBefore: jwt.NewNumericDate(time.Now()),
-			Issuer:    "data-fabric",
+			Issuer:    tokenIssuer,
 			Subject:   userID,
 		},
 	}
@@ -67,13 +78,17 @@ func (j *JWTManager) GenerateToken(userID, tenantID, username string, roles []st
 
 // ValidateToken validates a JWT token and returns the claims
 func (j *JWTManager) ValidateToken(tokenString string) (*Claims, error) {
+	options := []jwt.ParserOption{jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired()}
+	if j.requireRealm {
+		options = append(options, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(tokenAudience))
+	}
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
 		// Validate signing method
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return []byte(j.secretKey), nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
+	}, options...)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse token: %w", err)
@@ -116,10 +131,11 @@ func (j *JWTManager) RefreshToken(claims *Claims) (string, error) {
 		Username: claims.Username,
 		Roles:    claims.Roles,
 		RegisteredClaims: jwt.RegisteredClaims{
+			Audience:  jwt.ClaimStrings{tokenAudience},
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(j.tokenDuration)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 			NotBefore: jwt.NewNumericDate(time.Now()),
-			Issuer:    "data-fabric",
+			Issuer:    tokenIssuer,
 			Subject:   claims.UserID,
 		},
 	}

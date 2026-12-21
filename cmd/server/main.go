@@ -37,6 +37,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// auditQueueSize bounds the REST audit write queue in memory; when the metadata
+// database lags behind request throughput, request completion pauses instead of
+// accumulating events without limit.
+const auditQueueSize = 1024
+
 func main() {
 	// Offline administrative snapshots do not require a running server or its
 	// identity secrets. They are available only in the experimental build.
@@ -225,7 +230,7 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 	healthChecker := database.NewHealthChecker(connPool)
 
 	// Initialize security
-	jwtManager := security.NewJWTManager(cfg.Security.JWTSecret, cfg.Security.JWTExpiration)
+	jwtManager := security.NewJWTManager(cfg.Security.JWTSecret, cfg.Security.JWTExpiration, cfg.Security.LocalJWTRequireRealm)
 	authMiddleware := security.NewAuthMiddleware(jwtManager)
 
 	// Initialize rate limiting
@@ -304,6 +309,22 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 		tablePolicyController = controller.NewTablePolicyController(tablePolicyManager)
 	}
 
+	// Keep synchronous REST auditing by default. The explicitly opted-in
+	// in-memory queue trades crash durability for reduced request latency.
+	// Its deferred drain runs before the metadata database closes. MCP remains
+	// synchronous.
+	var auditRecorder auditlog.Recorder
+	flushAuditRecorder := func() {}
+	if auditStore != nil {
+		auditRecorder = auditStore
+		if cfg.Audit.AsyncEnabled {
+			recorder := auditlog.NewAsyncRecorder(auditStore, auditQueueSize)
+			auditRecorder = recorder
+			flushAuditRecorder = recorder.Close
+		}
+	}
+	defer flushAuditRecorder()
+
 	// Create Gin router
 	router := newRouter(routerDeps{
 		cfg:                      cfg,
@@ -315,7 +336,7 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 		databaseController:       databaseController,
 		sqlTranslationController: sqlTranslationController,
 		auditController:          auditController,
-		auditRecorder:            auditStore,
+		auditRecorder:            auditRecorder,
 		tableAuthorizer:          tableAuthorizer,
 		tablePolicyController:    tablePolicyController,
 		queryOwner:               queryOwner,
@@ -378,6 +399,21 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 // narrow interface keeps the helper testable without a live gorm instance.
 type metadataDB interface{ DB() (*sql.DB, error) }
 
+// auditFingerprintSecret selects the key used to HMAC audit query fingerprints
+// (S3). A dedicated audit.fingerprint_secret wins over the JWT secret so the
+// two keys rotate independently; an unset or blank value falls back to the
+// historical reuse of the JWT secret, keeping digest values stable for existing
+// deployments on upgrade.
+func auditFingerprintSecret(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	if key := cfg.Audit.FingerprintSecret; strings.TrimSpace(key) != "" {
+		return key
+	}
+	return cfg.Security.JWTSecret
+}
+
 func initializeAuditStore(db *gorm.DB, cfg *config.Config) (*auditlog.Store, error) {
 	if cfg == nil || !cfg.Audit.Enabled {
 		return nil, nil
@@ -385,7 +421,7 @@ func initializeAuditStore(db *gorm.DB, cfg *config.Config) (*auditlog.Store, err
 	if err := auditlog.Migrate(db); err != nil {
 		return nil, fmt.Errorf("audit schema migration failed: %w", err)
 	}
-	store, err := auditlog.NewStore(db, cfg.Security.JWTSecret, cfg.Audit.RetentionDays)
+	store, err := auditlog.NewStore(db, auditFingerprintSecret(cfg), cfg.Audit.RetentionDays)
 	if err != nil {
 		return nil, err
 	}
@@ -760,7 +796,7 @@ func newMCPTokenValidator(ctx context.Context, cfg *config.Config) (mcp.MCPToken
 		}
 		return security.NewOIDCTokenValidator(ctx, oidcConfig)
 	}
-	return security.NewJWTManager(cfg.Security.JWTSecret, cfg.Security.JWTExpiration), nil
+	return security.NewJWTManager(cfg.Security.JWTSecret, cfg.Security.JWTExpiration, cfg.Security.LocalJWTRequireRealm), nil
 }
 
 func observeMCPHTTP(handler http.Handler) http.Handler {

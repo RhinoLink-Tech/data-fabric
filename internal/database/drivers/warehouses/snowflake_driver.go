@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"github.com/RhinoLink-Tech/data-fabric/internal/database/drivers"
+	"log/slog"
 	"time"
 
+	"github.com/RhinoLink-Tech/data-fabric/internal/database/drivers"
 	// "github.com/RhinoLink-Tech/data-fabric/internal/database/metadata"  // 移除metadata包引用以防止循环依赖
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
 )
@@ -51,10 +52,12 @@ func (d *SnowflakeDriver) configureConnection(db *sql.DB) error {
 	// Set session parameters
 	params := d.config.GetSessionParameters()
 	for key, value := range params {
-		_, err := db.Exec(fmt.Sprintf("ALTER SESSION SET %s = %s", key, value))
-		if err != nil {
-			// Log warning but don't fail connection
-			continue
+		if _, err := db.Exec(fmt.Sprintf("ALTER SESSION SET %s = %s", key, value)); err != nil {
+			// Keep the connection usable, but surface the failure: a session
+			// parameter that could not be applied (unsupported option, missing
+			// role) silently changes query behavior (sweep D3).
+			slog.Warn("could not apply Snowflake session parameter; continuing with driver defaults",
+				"parameter", key, "error", err)
 		}
 	}
 

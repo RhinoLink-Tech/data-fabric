@@ -35,7 +35,7 @@ func (hd *HiveDriver) Open(dsn string) (*sql.DB, error) {
 	// gohive使用标准的database/sql接口
 	db, err := sql.Open("gohive", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to Hive: %v", err)
+		return nil, fmt.Errorf("failed to connect to Hive: %w", err)
 	}
 
 	return db, nil
@@ -46,7 +46,7 @@ func (hd *HiveDriver) ValidateDSN(dsn string) error {
 	// Parse DSN and validate its format
 	parsedURL, err := url.Parse(dsn)
 	if err != nil {
-		return fmt.Errorf("invalid DSN format: %v", err)
+		return fmt.Errorf("invalid DSN format: %w", err)
 	}
 
 	// Check if it's using hive or hiveserver2 scheme
@@ -119,7 +119,7 @@ func (hd *HiveDriver) TestConnection(db *sql.DB) error {
 	var result int
 	err := row.Scan(&result)
 	if err != nil {
-		return fmt.Errorf("failed to execute test query: %v", err)
+		return fmt.Errorf("failed to execute test query: %w", err)
 	}
 
 	if result != 1 {

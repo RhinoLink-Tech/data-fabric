@@ -49,15 +49,32 @@ func (r *dataSourceRepository) Create(ctx context.Context, ds *model.DataSource)
 }
 
 func (r *dataSourceRepository) GetByID(ctx context.Context, id string) (*model.DataSource, error) {
+	ds, err := r.loadDataSource(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.decryptDataSource(ds); err != nil {
+		return nil, fmt.Errorf("decrypt data source %s credentials: %w", id, err)
+	}
+	return ds, nil
+}
+
+// GetForRevalidation loads a data source without decrypting its credentials.
+// Continuations re-check access and activity per batch (#118); the vault
+// round-trip behind decryptDataSource exists only to open a connection, which
+// the continuation does not do when a session cursor holds it. See the
+// interface contract for the caller-side caution.
+func (r *dataSourceRepository) GetForRevalidation(ctx context.Context, id string) (*model.DataSource, error) {
+	return r.loadDataSource(ctx, id)
+}
+
+func (r *dataSourceRepository) loadDataSource(ctx context.Context, id string) (*model.DataSource, error) {
 	var ds model.DataSource
 	if err := SourceManagementDB(ctx, r.db).Where("id = ?", id).First(&ds).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrDataSourceNotFound
 		}
 		return nil, err
-	}
-	if err := r.decryptDataSource(&ds); err != nil {
-		return nil, fmt.Errorf("decrypt data source %s credentials: %w", id, err)
 	}
 	return &ds, nil
 }

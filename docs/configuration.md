@@ -294,6 +294,35 @@ adjust `audit.retention_days` to match the deployment policy. Release mode does
 not permit disabling auditing. See [Access audit events](security/audit-events.md)
 for recorded fields, admin access, and filters.
 
+REST audit writes remain synchronous by default. The optional
+`audit.async_enabled` setting (environment `AUDIT_ASYNC_ENABLED`) uses an
+in-memory queue: enqueue success does not guarantee persistence, a crash can
+lose queued events, and failed writes are logged and counted rather than
+retried. Graceful shutdown attempts to drain the queue for up to 10 seconds;
+after the deadline, pending writes are cancelled and remaining events are
+counted as failures. Enable it only when those tradeoffs are acceptable. MCP auditing
+remains synchronous. `audit.fingerprint_secret` (environment
+`AUDIT_FINGERPRINT_SECRET`) optionally sets a separate fingerprint key; when
+unset the existing JWT-secret behavior is retained. Rotating the key changes
+fingerprints for subsequent events.
+
+## Browser cross-origin access
+
+The HTTP API keeps its existing wildcard CORS behavior when
+`cors.allowed_origins` is empty. To restrict browser access, configure exact
+origins, including scheme and port when applicable:
+
+```yaml
+cors:
+  allowed_origins:
+    - https://app.example.com
+    - https://admin.example.com
+```
+
+The equivalent `CORS_ALLOWED_ORIGINS` environment variable is a comma-separated
+list without spaces. CORS is a browser policy and does not replace authentication
+or authorization. This setting applies to the HTTP API, not the MCP transport.
+
 ## Main Configuration File
 
 ### Example Configuration (`configs/config.yaml`)
@@ -419,6 +448,7 @@ servers. Any other value fails startup.
 |-------|------|---------|
 | `security.jwt_secret` | String | None; required by the HTTP server |
 | `security.jwt_expiration` | Duration | `24h` |
+| `security.local_jwt_require_realm` | Boolean | `false` |
 | `security.rate_limit_per_minute` | Integer | `60` |
 | `security.rate_limit_burst` | Integer | `10` |
 | `security.enable_auth` | Boolean | `true` |
@@ -426,6 +456,13 @@ servers. Any other value fails startup.
 | `security.enforce_read_only` | Boolean | `true` |
 
 In `release` mode, authentication and read-only session enforcement cannot be disabled. The fetch API always requires a valid JWT, so the HTTP server requires a non-placeholder `security.jwt_secret` of at least 32 bytes in every mode.
+
+New local JWTs include issuer and audience `data-fabric`. Existing local JWTs
+without these claims remain valid by default under the previous verification
+rules. Set `security.local_jwt_require_realm` to `true` only after clients have
+refreshed or replaced their old local tokens; strict mode requires both claims
+and rejects older tokens without an audience. This does not change OIDC token
+validation. Default compatibility mode does not enforce issuer or audience.
 
 ### Logging, Query, and MCP Configuration
 
@@ -1307,11 +1344,15 @@ Every service-config field supports this mapping:
 | `database.ssl` | `DATABASE_SSL` |
 | `security.jwt_secret` | `SECURITY_JWT_SECRET` (`JWT_SECRET` is a compatibility alias) |
 | `security.jwt_expiration` | `SECURITY_JWT_EXPIRATION` |
+| `security.local_jwt_require_realm` | `SECURITY_LOCAL_JWT_REQUIRE_REALM` |
 | `security.rate_limit_per_minute` | `SECURITY_RATE_LIMIT_PER_MINUTE` |
 | `security.rate_limit_burst` | `SECURITY_RATE_LIMIT_BURST` |
 | `security.enable_auth` | `SECURITY_ENABLE_AUTH` |
 | `security.enable_rate_limit` | `SECURITY_ENABLE_RATE_LIMIT` |
 | `security.enforce_read_only` | `SECURITY_ENFORCE_READ_ONLY` |
+| `cors.allowed_origins` | `CORS_ALLOWED_ORIGINS` |
+| `audit.async_enabled` | `AUDIT_ASYNC_ENABLED` |
+| `audit.fingerprint_secret` | `AUDIT_FINGERPRINT_SECRET` |
 | `table_authorization.enabled` | `TABLE_AUTHORIZATION_ENABLED` |
 | `logging.level` | `LOGGING_LEVEL` |
 | `logging.format` | `LOGGING_FORMAT` |

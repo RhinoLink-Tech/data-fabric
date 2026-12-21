@@ -6,8 +6,8 @@ pg="df-optin-test-pg-$suffix"
 my="df-optin-test-mysql-$suffix"
 cleanup() { docker stop "$pg" "$my" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
-docker run --rm -d --name "$pg" -p 127.0.0.1::5432 -e POSTGRES_USER=reader -e POSTGRES_PASSWORD=synthetic-password -e POSTGRES_DB=orders postgres:17-alpine >/dev/null
-docker run --rm -d --name "$my" -p 127.0.0.1::3306 -e MYSQL_ROOT_PASSWORD=synthetic-test-only -e MYSQL_DATABASE=isolated_test mysql:8.4.13 >/dev/null
+docker run --rm -d --name "$pg" -p 127.0.0.1::5432 -e POSTGRES_USER=reader -e POSTGRES_PASSWORD=synthetic-password -e POSTGRES_DB=orders postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24 >/dev/null
+docker run --rm -d --name "$my" -p 127.0.0.1::3306 -e MYSQL_ROOT_PASSWORD=synthetic-test-only -e MYSQL_DATABASE=isolated_test mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7 >/dev/null
 ready=false
 for _ in $(seq 1 60); do
  if docker exec "$pg" pg_isready -U reader -d orders >/dev/null 2>&1 && docker exec "$my" mysqladmin ping -h 127.0.0.1 -uroot -psynthetic-test-only --silent >/dev/null 2>&1; then ready=true; break; fi

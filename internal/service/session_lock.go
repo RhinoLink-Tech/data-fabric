@@ -78,7 +78,13 @@ func (lock *sessionContinuationLock) Unlock() {
 	lock.once.Do(func() {
 		lock.gate = make(chan struct{}, 1)
 	})
-	<-lock.gate
+	// Release without ownership state: if no lock is actually held (a stray
+	// second Unlock, or one after Lock returned an error), this is a safe
+	// no-op instead of blocking on the empty gate forever (sweep E2).
+	select {
+	case <-lock.gate:
+	default:
+	}
 }
 
 func validateContinuationToken(sessionSlug, sessionToken, slug, token string) error {
