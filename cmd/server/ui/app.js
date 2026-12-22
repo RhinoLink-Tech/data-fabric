@@ -125,6 +125,9 @@
       const toggle = status === "active" ? "停用" : "启用";
       actions.appendChild(makeButton(toggle, "quiet", () => toggleSource(source), toggle + " " + (source.name || "数据源")));
       actions.appendChild(makeButton("删除", "quiet danger", () => deleteSource(source), "删除 " + (source.name || "数据源")));
+      actions.appendChild(makeButton("权限", "quiet", () => {
+        window.dispatchEvent(new CustomEvent("data-fabric:source-policy", { detail: { id: source.id } }));
+      }, "管理 " + (source.name || "数据源") + " 的权限"));
       cell(row, actions); rows.appendChild(row);
     });
   }

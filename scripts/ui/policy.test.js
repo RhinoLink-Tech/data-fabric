@@ -1,0 +1,326 @@
+// Run with node --test scripts/ui/policy.test.js
+"use strict";
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const script = fs.readFileSync(path.join(__dirname, "../../cmd/server/ui/policy.js"), "utf8");
+
+class Element {
+  constructor(tag = "div") {
+    this.tagName = tag.toUpperCase(); this.id = ""; this.value = ""; this.textContent = "";
+    this.hidden = false; this.disabled = false; this.className = ""; this.children = [];
+    this.listeners = {}; this.attributes = {}; this.parent = null; this.open = false; this.tabIndex = 0;
+    this.classList = { toggle() {} };
+  }
+  appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  replaceChildren(...children) { this.children = []; children.forEach((child) => this.appendChild(child)); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this); }
+  setAttribute(key, value) { this.attributes[key] = String(value); }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  dispatch(type, extra = {}) {
+    const event = { type, currentTarget: this, target: this, preventDefault() {}, ...extra };
+    for (const handler of this.listeners[type] || []) handler(event);
+  }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.dispatch("close"); }
+  focus() {}
+}
+
+async function setup(options = {}) {
+  const els = new Map();
+  const $ = (id) => {
+    if (!els.has(id)) { const el = new Element(); el.id = id; els.set(id, el); }
+    return els.get(id);
+  };
+  $("sourcesView").hidden = false;
+  $("policyView").hidden = true;
+  $("policyRuleDialog").open = false;
+  $("policyPreviewDialog").open = false;
+  const template = {
+    enabled: true,
+    data_sources: {
+      "source-a": { admin_override: true, rules: [
+        { user_id: "alice", tenant_id: "team-a",
+          read: [{ schema: "public", table: "orders", columns: ["order_id", "status"] }],
+          metadata: [{ schema: "public", table: "orders", columns: ["order_id"] }] },
+        { tenant_id: "team-a", read: [{ schema: "public", table: "archive", columns: [] }] },
+      ] },
+      "source-b": { rules: [{ user_id: "bob", read: [{ table: "customers", columns: null }] }] },
+    },
+  };
+  let policy = structuredClone(options.policy || template);
+  let revision = 4, fresh = options.fresh !== false;
+  let validateRevision = null, failPublish = 0, policyGate = null, validateGate = null, publishGate = null;
+  const calls = [];
+  const reply = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+  const fetch = async (url, req = {}) => {
+    calls.push({ url, method: req.method || "GET", body: req.body ? JSON.parse(req.body) : null, token: req.headers.Authorization });
+    if (url === "/internal/table-policy") {
+      const body = { status: { revision: String(revision), fresh }, policy: structuredClone(policy) };
+      if (policyGate) await policyGate;
+      return options.denied ? reply({ code: "FORBIDDEN" }, 403) : reply(body);
+    }
+    if (url.startsWith("/api/v1/datasources")) return reply({ success: true, data: { total: 2, dataSources: [
+      { id: "source-a", name: "订单库" }, { id: "source-b", name: "客户库" },
+    ] } });
+    if (url.startsWith("/internal/table-policy/publications")) return reply({ publications: [{ revision: 4, publishedBy: "admin", outcome: "activated", createdAt: "2026-12-22T08:00:00Z" }] });
+    if (url === "/internal/table-policy/validate") {
+      if (validateGate) await validateGate;
+      return reply({ valid: true, expectedRevision: String(validateRevision || revision) });
+    }
+    if (url === "/internal/table-policy/publish") {
+      if (publishGate) await publishGate;
+      if (failPublish) return reply({ code: "TABLE_POLICY_REVISION_CONFLICT" }, failPublish);
+      const body = JSON.parse(req.body);
+      if (body.expectedRevision !== revision) return reply({ code: "TABLE_POLICY_REVISION_CONFLICT" }, 409);
+      policy = structuredClone(body.policy); revision++;
+      return reply({ outcome: "activated", auditRecorded: true, revision: String(revision) });
+    }
+    throw new Error("Unexpected " + url);
+  };
+  const listeners = {};
+  const window = { confirm: () => true, addEventListener(type, fn) { listeners[type] = fn; } };
+  const document = { getElementById: $, createElement: (tag) => new Element(tag) };
+  const context = { document, window, fetch, console, Intl, AbortSignal, Map, JSON, Number, Object, String, Array, Set, Error };
+  vm.createContext(context);
+  vm.runInContext(script, context);
+  const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+  const click = async (id) => { $(id).dispatch("click"); await flush(); };
+  const input = async (id, value) => { $(id).value = value; $(id).dispatch("input"); await flush(); };
+  const load = async () => { await input("bearerToken", "admin-token"); await click("policyTab"); };
+  function scope(kind) {
+    const node = $(kind === "read" ? "policyReadScopes" : "policyMetadataScopes").children.at(-1);
+    const grid = node.children[0].children;
+    const mode = node.children[1].children[0].children[1];
+    const columns = node.children[1].children[1].children[1];
+    return { catalog: grid[0].children[1], schema: grid[1].children[1], table: grid[2].children[1], mode, columns };
+  }
+  async function addRule(sourceID = "source-a") {
+    await click("policyAdd"); $("policySourceID").value = sourceID; $("policyUserID").value = "carol";
+    await click("policyAddRead"); const s = scope("read");
+    s.schema.value = "public"; s.table.value = "orders"; s.columns.value = "order_id\nstatus";
+    $("policyRuleForm").dispatch("submit"); await flush();
+  }
+  return { $, calls, click, input, load, addRule, scope, flush, template,
+    policy: () => structuredClone(policy), revision: () => revision,
+    showSource: (id) => listeners["data-fabric:source-policy"]({ detail: { id } }),
+    setValidateRevision: (value) => { validateRevision = value; },
+    setRevision: (value) => { revision = value; },
+    setFresh: (value) => { fresh = value; },
+    setFailPublish: (value) => { failPublish = value; },
+    setPolicyGate: (value) => { policyGate = value; },
+    setValidateGate: (value) => { validateGate = value; },
+    setPublishGate: (value) => { publishGate = value; },
+  };
+}
+
+test("loads only after an admin token and preserves independent read and metadata scopes", async () => {
+  const a = await setup();
+  await a.click("policyTab");
+  assert.equal(a.calls.length, 0);
+  assert.equal(a.$("policyAdd").disabled, true);
+  await a.load();
+  assert.equal(a.$("policyRevision").textContent, "当前版本 4");
+  assert.equal(a.$("policyRows").children.length, 3);
+  assert.equal(a.$("policyAdd").disabled, false);
+  const first = a.$("policyRows").children[0];
+  assert.match(first.children[2].children[0].textContent, /order_id、status/);
+  assert.match(first.children[3].children[0].textContent, /order_id/);
+  assert.equal(a.$("policyHistoryRows").children.length, 1);
+  assert.ok(a.calls.every((r) => r.token === "Bearer admin-token"));
+});
+
+test("keeps edits in draft, validates complete policy, and publishes the expected version once", async () => {
+  const a = await setup(); await a.load(); await a.addRule();
+  assert.equal(a.$("policyDraft").hidden, false);
+  assert.equal(a.policy().data_sources["source-a"].rules.length, 2);
+  assert.equal(a.calls.filter((r) => r.method === "POST").length, 0);
+  await a.click("policyValidate");
+  assert.equal(a.$("policyPreviewDialog").open, true);
+  const preflight = a.calls.find((r) => r.url.endsWith("/validate")).body.policy;
+  assert.equal(preflight.data_sources["source-a"].admin_override, true);
+  assert.deepEqual(preflight.data_sources["source-b"], a.template.data_sources["source-b"]);
+  assert.deepEqual(preflight.data_sources["source-a"].rules[1].read[0].columns, []);
+  assert.deepEqual(preflight.data_sources["source-a"].rules[2].read[0].columns, ["order_id", "status"]);
+  assert.equal(preflight.data_sources["source-a"].rules[2].metadata, undefined);
+  await a.click("policyPublish");
+  const posts = a.calls.filter((r) => r.url.endsWith("/publish"));
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.expectedRevision, 4);
+  assert.deepEqual(posts[0].body.policy, preflight);
+  assert.equal(a.revision(), 5);
+  assert.equal(a.$("policyDraft").hidden, true);
+  assert.equal(a.$("policyRevision").textContent, "当前版本 5");
+});
+
+test("requires explicit fields instead of silently granting every column", async () => {
+  const a = await setup(); await a.load();
+  await a.click("policyAdd"); a.$("policySourceID").value = "source-a"; a.$("policyTenantID").value = "team-a";
+  await a.click("policyAddRead"); const s = a.scope("read"); s.table.value = "orders";
+  a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  assert.match(a.$("policyRuleError").textContent, /指定字段/);
+  assert.equal(a.$("policyRuleDialog").open, true);
+  assert.equal(a.calls.filter((r) => r.method === "POST").length, 0);
+  s.mode.value = "none"; a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  await a.click("policyValidate");
+  const rule = a.calls.find((r) => r.url.endsWith("/validate")).body.policy.data_sources["source-a"].rules.at(-1);
+  assert.deepEqual(rule.read[0].columns, []);
+});
+
+test("a newer server revision blocks preview without publishing or discarding the draft", async () => {
+  const a = await setup(); await a.load(); await a.addRule();
+  a.setValidateRevision(5);
+  await a.click("policyValidate");
+  assert.equal(a.$("policyPreviewDialog").open, false);
+  assert.match(a.$("policyNotice").textContent, /版本已变化/);
+  assert.equal(a.$("policyDraft").hidden, false);
+  assert.equal(a.$("policyValidate").disabled, true);
+  assert.equal(a.calls.filter((r) => r.url.endsWith("/publish")).length, 0);
+});
+
+test("publish conflict keeps the draft visible and prevents an automatic retry", async () => {
+  const a = await setup(); await a.load(); await a.addRule(); await a.click("policyValidate");
+  a.setFailPublish(409); await a.click("policyPublish");
+  assert.match(a.$("policyPreviewError").textContent, /版本|更新/);
+  assert.equal(a.$("policyDraft").hidden, false);
+  await a.click("policyPublish");
+  assert.equal(a.calls.filter((r) => r.url.endsWith("/publish")).length, 1);
+  assert.equal(a.revision(), 4);
+});
+
+test("changing token clears old rules and ignores a delayed policy response", async () => {
+  const a = await setup();
+  let release; const gate = new Promise((resolve) => { release = resolve; });
+  a.setPolicyGate(gate);
+  await a.input("bearerToken", "old-token"); await a.click("policyTab");
+  await a.input("bearerToken", "new-token");
+  release(); await a.flush();
+  assert.equal(a.$("policyRows").children.length, 0);
+  assert.equal(a.$("policyAdd").disabled, true);
+  assert.equal(a.$("policyStatusBar").hidden, true);
+  assert.equal(a.calls.filter((r) => r.url === "/internal/table-policy").length, 1);
+});
+
+test("stale policy is visible but cannot be changed", async () => {
+  const a = await setup({ fresh: false }); await a.load();
+  assert.equal(a.$("policyRows").children.length, 3);
+  assert.equal(a.$("policyAdd").disabled, true);
+  assert.match(a.$("policyNotice").textContent, /未同步/);
+});
+
+test("non-admin gets a safe error without the bearer token", async () => {
+  const a = await setup({ denied: true }); await a.load();
+  assert.match(a.$("policyNotice").textContent, /管理员/);
+  assert.doesNotMatch(a.$("policyNotice").textContent, /admin-token/);
+  assert.equal(a.$("policyAdd").disabled, true);
+});
+test("editing a rule retains unrelated sources, scope order and explicit empty columns", async () => {
+  const a = await setup(); await a.load();
+  const row = a.$("policyRows").children[0];
+  row.children[4].children[0].children[0].dispatch("click"); await a.flush();
+  assert.equal(a.$("policyRuleDialog").open, true);
+  const read = a.scope("read");
+  assert.equal(read.columns.value, "order_id\nstatus");
+  read.columns.value = "order_id";
+  a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  await a.click("policyValidate");
+  const next = a.calls.find((r) => r.url.endsWith("/validate")).body.policy;
+  assert.deepEqual(next.data_sources["source-b"], a.template.data_sources["source-b"]);
+  assert.equal(next.data_sources["source-a"].admin_override, true);
+  assert.equal(next.data_sources["source-a"].rules[0].user_id, "alice");
+  assert.deepEqual(next.data_sources["source-a"].rules[0].read[0].columns, ["order_id"]);
+  assert.deepEqual(next.data_sources["source-a"].rules[0].metadata[0].columns, ["order_id"]);
+  assert.deepEqual(next.data_sources["source-a"].rules[1].read[0].columns, []);
+});
+
+test("cancels an outstanding preflight when the identity changes", async () => {
+  const a = await setup(); await a.load(); await a.addRule();
+  let release; const gate = new Promise((resolve) => { release = resolve; });
+  a.setValidateGate(gate);
+  await a.click("policyValidate");
+  await a.input("bearerToken", "new-token");
+  release(); await a.flush();
+  assert.equal(a.$("policyPreviewDialog").open, false);
+  assert.equal(a.$("policyStatusBar").hidden, true);
+  assert.equal(a.calls.filter((r) => r.url.endsWith("/publish")).length, 0);
+});
+
+test("a failed publication is treated as unknown until the policy is reloaded", async () => {
+  const a = await setup(); await a.load(); await a.addRule(); await a.click("policyValidate");
+  a.setFailPublish(503); await a.click("policyPublish");
+  assert.match(a.$("policyPreviewError").textContent, /重新读取/);
+  assert.equal(a.$("policyStatusBar").hidden, false);
+  assert.equal(a.$("policyFresh").textContent, "状态待确认");
+  await a.click("policyPublish");
+  assert.equal(a.calls.filter((r) => r.url.endsWith("/publish")).length, 1);
+});
+
+test("rechecks freshness before validation and before publication", async () => {
+  const a = await setup(); await a.load(); await a.addRule();
+  a.setFresh(false);
+  await a.click("policyValidate");
+  assert.match(a.$("policyNotice").textContent, /同步状态已变化/);
+  assert.equal(a.calls.filter((r) => r.url.endsWith("/validate")).length, 0);
+  assert.equal(a.calls.filter((r) => r.url.endsWith("/publish")).length, 0);
+  const b = await setup(); await b.load(); await b.addRule(); await b.click("policyValidate");
+  b.setFresh(false);
+  await b.click("policyPublish");
+  assert.match(b.$("policyPreviewError").textContent, /同步状态已变化/);
+  assert.equal(b.calls.filter((r) => r.url.endsWith("/publish")).length, 0);
+});
+
+test("blocks publication if the version changes after preview", async () => {
+  const a = await setup(); await a.load(); await a.addRule(); await a.click("policyValidate");
+  a.setRevision(5);
+  await a.click("policyPublish");
+  assert.match(a.$("policyPreviewError").textContent, /版本或同步状态已变化/);
+  assert.equal(a.$("policyDraft").hidden, false);
+  assert.equal(a.calls.filter((r) => r.url.endsWith("/publish")).length, 0);
+});
+
+test("double clicks cannot submit two publications", async () => {
+  const a = await setup(); await a.load(); await a.addRule(); await a.click("policyValidate");
+  let release; const gate = new Promise((resolve) => { release = resolve; });
+  a.setPublishGate(gate);
+  await a.click("policyPublish");
+  await a.click("policyPublish");
+  assert.equal(a.calls.filter((r) => r.url.endsWith("/publish")).length, 1);
+  release(); await a.flush();
+  assert.equal(a.revision(), 5);
+});
+
+test("switching identity clears displayed rules and publication history", async () => {
+  const a = await setup(); await a.load(); await a.addRule(); await a.click("policyValidate");
+  assert.equal(a.$("policyHistoryRows").children.length, 1);
+  assert.notEqual(a.$("policyAfter").value, "");
+  assert.notEqual(a.$("policyUserID").value, "");
+  await a.input("bearerToken", "other-token");
+  assert.equal(a.$("policyRows").children.length, 0);
+  assert.equal(a.$("policyHistoryRows").children.length, 0);
+  assert.equal(a.$("policyHistoryWrap").hidden, true);
+  assert.equal(a.$("policyHistoryMessage").hidden, false);
+  assert.equal(a.$("policyBefore").value, "");
+  assert.equal(a.$("policyAfter").value, "");
+  assert.equal(a.$("policySourceID").value, "");
+  assert.equal(a.$("policyUserID").value, "");
+  assert.equal(a.$("policyTenantID").value, "");
+  assert.equal(a.$("policyReadScopes").children.length, 0);
+  assert.equal(a.$("policyPreviewDialog").open, false);
+});
+
+test("a data-source shortcut filters the rules and prefills a new rule", async () => {
+  const a = await setup(); await a.load();
+  a.showSource("source-b"); await a.flush();
+  assert.equal(a.$("policyRows").children.length, 1);
+  assert.match(a.$("policySummary").textContent, /当前数据源 1 条规则 · 全部 3 条/);
+  assert.equal(a.$("policyFilter").value, "source-b");
+  await a.click("policyAdd");
+  assert.equal(a.$("policySourceID").value, "source-b");
+  a.$("policyFilter").value = "";
+  a.$("policyFilter").dispatch("change"); await a.flush();
+  assert.equal(a.$("policyRows").children.length, 3);
+});

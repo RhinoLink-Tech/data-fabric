@@ -16,13 +16,18 @@
     </header>
     <main>
       <section class="intro">
-        <div><p class="eyebrow">CONNECTIONS</p><h1>数据源管理</h1><p>在一个页面维护连接配置，并通过 Data Fabric 现有管理 API 执行变更。</p></div>
+        <div><p id="pageEyebrow" class="eyebrow">CONNECTIONS</p><h1 id="pageTitle">数据源管理</h1><p id="pageDescription">在一个页面维护连接配置，并通过 Data Fabric 现有管理 API 执行变更。</p></div>
         <span class="origin"><i></i> API 与页面同源</span>
       </section>
       <section class="session-card">
         <div><h2>访问凭据</h2><p>如果服务启用了认证，请填写已有且具备相应数据源权限的 Bearer JWT。令牌只保留在当前页面内存中。</p></div>
         <div class="token"><label class="sr-only" for="bearerToken">Bearer JWT</label><input id="bearerToken" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 Bearer JWT"><button id="clearToken" class="button quiet" type="button">清除</button></div>
       </section>
+      <nav class="management-tabs" role="tablist" aria-label="管理功能">
+        <button id="sourcesTab" class="management-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="sourcesView" tabindex="0">数据源管理</button>
+        <button id="policyTab" class="management-tab" type="button" role="tab" aria-selected="false" aria-controls="policyView" tabindex="-1">权限管理</button>
+      </nav>
+      <div id="sourcesView" role="tabpanel" aria-labelledby="sourcesTab">
       <section class="card first-use-card" aria-labelledby="firstUseTitle">
         <div class="card-head first-use-head">
           <div><p class="eyebrow">FIRST AUTHORIZED QUERY</p><h2 id="firstUseTitle">完成首次授权查询</h2><p>数据源在这里登记；schema 浏览和查询通过远程 MCP 工具完成。</p></div>
@@ -66,6 +71,32 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
         <div id="loadError" class="load-error" hidden></div>
         <nav id="pagination" class="pagination" aria-label="数据源分页" hidden><span id="pageSummary"></span><div><button id="previousPage" class="button quiet" type="button">上一页</button><button id="nextPage" class="button quiet" type="button">下一页</button></div></nav>
       </section>
+      </div>
+      <section id="policyView" role="tabpanel" aria-labelledby="policyTab" hidden>
+        <div class="policy-intro">
+          <div class="policy-intro-icon" aria-hidden="true">✓</div>
+          <div><h2>表与列权限</h2><p>按用户和租户配置数据源的可读表、字段与结构可见范围。变更须校验并发布后才会生效。</p></div>
+        </div>
+        <div class="policy-boundary"><strong>当前支持表列策略</strong><span>行级权限、部门管理、审批与到期回收仍在建设中。数据源访问和数据库自身权限仍需分别配置。</span></div>
+        <div id="policyNotice" class="notice" role="status" aria-live="polite" hidden></div>
+        <section class="card policy-card" aria-labelledby="policyTitle">
+          <div class="card-head">
+            <div><p class="eyebrow">ACCESS POLICY</p><h2 id="policyTitle">权限规则</h2><p id="policySummary">请使用管理员令牌读取当前策略。</p></div>
+            <div class="toolbar"><button id="policyReload" class="button secondary" type="button">↻ 读取策略</button><button id="policyAdd" class="button primary" type="button" disabled>添加规则</button></div>
+          </div>
+          <div id="policyStatusBar" class="policy-status-bar" hidden><span id="policyRevision"></span><span id="policyFresh" class="status-pill"></span><span id="policyDraft" class="policy-draft" hidden>有未发布的修改</span><label class="policy-filter"><span>查看数据源</span><select id="policyFilter" aria-label="筛选数据源"><option value="">全部数据源</option></select></label></div>
+          <p id="policyHint" class="policy-hint">表列权限需要先在服务中启用，且策略管理接口要求管理员身份。</p>
+          <p id="policyScrollHint" class="policy-scroll-hint" hidden>表格可以左右滑动，查看完整权限和操作。</p>
+          <div id="policyTableWrap" class="table-wrap" hidden><table><thead><tr><th>数据源</th><th>授权对象</th><th>可读取</th><th>可查看结构</th><th aria-label="操作"></th></tr></thead><tbody id="policyRows"></tbody></table></div>
+          <div id="policyEmpty" class="empty policy-empty" hidden><div class="empty-icon">＋</div><h3 id="policyEmptyTitle">还没有权限规则</h3><p id="policyEmptyText">添加规则并发布后，符合条件的用户才能访问对应的表和字段。</p><button id="policyEmptyAdd" class="button secondary" type="button">添加规则</button></div>
+          <div id="policyActions" class="policy-actions" hidden><p>同一用户匹配多条规则时，允许的字段会合并。请检查全部匹配规则。</p><div><button id="policyDiscard" class="button quiet" type="button">放弃草稿</button><button id="policyValidate" class="button primary" type="button">校验并预览</button></div></div>
+        </section>
+        <section class="card policy-history" aria-labelledby="policyHistoryTitle">
+          <div class="card-head"><div><h2 id="policyHistoryTitle">策略发布记录</h2><p>显示版本、操作人和发布结果，数据访问事件可通过审计 API 查询。</p></div><button id="policyHistoryReload" class="button secondary" type="button" disabled>刷新记录</button></div>
+          <div id="policyHistoryMessage" class="policy-history-message">读取策略后可查看最近的发布记录。</div>
+          <div id="policyHistoryWrap" class="table-wrap" hidden><table><thead><tr><th>版本</th><th>操作人</th><th>结果</th><th>时间</th></tr></thead><tbody id="policyHistoryRows"></tbody></table></div>
+        </section>
+      </section>
     </main>
     <footer><span>Data Fabric 管理 API</span><a href="/api/v1/database/types" target="_blank" rel="noreferrer">查看连接器支持目录</a></footer>
   </div>
@@ -95,6 +126,35 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
       <div class="dialog-actions"><button id="testButton" class="button secondary" type="button">测试连接</button><span class="spacer"></span><button id="cancelButton" class="button quiet" type="button">取消</button><button id="saveButton" class="button primary" type="submit">保存数据源</button></div>
     </form>
   </dialog>
+  <dialog id="policyRuleDialog" aria-labelledby="policyRuleTitle">
+    <form id="policyRuleForm" novalidate>
+      <div class="dialog-head"><div><p class="eyebrow">ACCESS RULE</p><h2 id="policyRuleTitle">添加权限规则</h2></div><button id="policyRuleClose" class="icon-button" type="button" aria-label="关闭">×</button></div>
+      <div class="form-grid">
+        <label class="field wide"><span>数据源 ID <b>*</b></span><input id="policySourceID" list="policySourceOptions" required autocomplete="off" placeholder="选择或填写数据源 ID"><datalist id="policySourceOptions"></datalist><small id="policySourceHint">可选择当前账号能查看的数据源，也可输入已登记的数据源 ID。</small></label>
+        <label class="field"><span>用户 ID</span><input id="policyUserID" autocomplete="off" placeholder="例如 analyst-01"><small>使用身份系统中实际映射的用户 ID。</small></label>
+        <label class="field"><span>租户 ID</span><input id="policyTenantID" autocomplete="off" placeholder="例如 sales"><small>仅填租户时，规则适用于该租户的用户。</small></label>
+      </div>
+      <p class="policy-form-note">用户与租户至少填写一项。两项均填时，必须同时匹配。</p>
+      <div class="policy-scope-heading"><div><h3>可读取的数据</h3><p>可用于查询、筛选、关联和排序的表与字段。</p></div><button id="policyAddRead" class="button secondary" type="button">＋ 添加表</button></div>
+      <div id="policyReadScopes" class="policy-scope-list"></div>
+      <div class="policy-scope-heading"><div><h3>可查看的结构</h3><p>可在表目录和字段说明中发现的范围。</p></div><button id="policyAddMetadata" class="button secondary" type="button">＋ 添加表</button></div>
+      <div id="policyMetadataScopes" class="policy-scope-list"></div>
+      <p class="policy-form-note">读取和结构可见是独立权限。留空的目录或 Schema 只匹配未指定的部分；“*”表示匹配所有。</p>
+      <div id="policyRuleError" class="form-error" role="alert" hidden></div>
+      <div class="dialog-actions"><span class="spacer"></span><button id="policyRuleCancel" class="button quiet" type="button">取消</button><button id="policyRuleSave" class="button primary" type="submit">保存到草稿</button></div>
+    </form>
+  </dialog>
+  <dialog id="policyPreviewDialog" aria-labelledby="policyPreviewTitle">
+    <div class="policy-preview">
+      <div class="dialog-head"><div><p class="eyebrow">POLICY REVIEW</p><h2 id="policyPreviewTitle">确认策略变更</h2></div><button id="policyPreviewClose" class="icon-button" type="button" aria-label="关闭">×</button></div>
+      <p id="policyPreviewSummary" class="policy-preview-summary"></p>
+      <p class="policy-form-note">发布会替换完整策略。请核对所有数据源、用户、租户和字段范围；允许范围会与其他匹配规则合并。</p>
+      <div class="policy-compare"><label class="field"><span>当前策略</span><textarea id="policyBefore" rows="15" readonly spellcheck="false"></textarea></label><label class="field"><span>待发布草稿</span><textarea id="policyAfter" rows="15" readonly spellcheck="false"></textarea></label></div>
+      <div id="policyPreviewError" class="form-error" role="alert" hidden></div>
+      <div class="dialog-actions"><span class="spacer"></span><button id="policyPreviewCancel" class="button quiet" type="button">返回修改</button><button id="policyPublish" class="button primary" type="button">确认发布</button></div>
+    </div>
+  </dialog>
   <script src="/ui/app.js" defer></script>
+  <script src="/ui/policy.js" defer></script>
 </body>
 </html>
