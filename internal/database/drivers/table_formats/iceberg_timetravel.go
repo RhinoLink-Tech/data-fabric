@@ -44,6 +44,8 @@ func (tt *IcebergTimeTravel) QueryForSnapshot(ctx context.Context, req *TimeTrav
 		}
 	} else if req.VersionAsOf > 0 {
 		snapshotID = req.VersionAsOf
+	} else {
+		return "", fmt.Errorf("version must be a positive snapshot ID, got %d", req.VersionAsOf)
 	}
 
 	// Build time travel query
