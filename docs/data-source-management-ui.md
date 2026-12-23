@@ -2,7 +2,7 @@
 
 中文指南：[数据源管理界面与首次任务](data-source-management-ui-zh.md)。
 
-Data Fabric serves a self-hosted management page at /ui/. The page is embedded in the server binary and calls the existing same-origin management APIs. It supports listing, creating, editing, testing, activating, deactivating, and deleting data sources.
+Data Fabric serves a self-hosted management page at /ui/. The page is embedded in the server binary and calls the existing same-origin management APIs for data sources and table/column policies.
 
 ## Access and authentication
 
@@ -19,6 +19,17 @@ For production, keep security.enable_auth set to true, serve the page through HT
 5. Use the row actions to edit, activate or deactivate, and delete a source. Deletion requires a browser confirmation.
 
 The form is intentionally generic. Some connectors require connector-specific configuration that must be provided through Additional properties; the UI does not expose schema browsing or query editing.
+
+## Configure table and column policies
+
+Select the permissions tab, enter an administrator Bearer JWT, and load the current policy. The Permissions action in a source row opens the same view filtered to that source. Policy management always requires an administrator. If the endpoint is unavailable, confirm that the deployment has enabled [managed table/column authorization](security/table-level-authorization.md). The page does not perform initial policy bootstrap.
+
+1. Choose a data-source ID and enter a user ID, tenant ID, or both. Both values must match when supplied. A tenant-only rule applies to matching identities in that tenant.
+2. Add read scopes and metadata scopes separately. Each scope specifies a catalog, schema, table, and column access. An empty catalog or schema matches only an omitted component. An explicit wildcard matches all. Choose specific columns, all columns, or no columns.
+3. Save changes to a draft, validate and preview the full existing and proposed policies, then publish. Publication replaces the complete policy. Column grants from all matching rules are combined. The page preserves existing administrator-override settings and does not edit them.
+4. On a revision conflict, the page retains the draft and stops publication. Copy any needed draft content, reload the latest policy, and review the changes again. After publication the page reports the current node's version. In multi-node deployments, verify each owner using the [policy synchronization guidance](security/table-level-authorization.md#versioned-policy-updates).
+
+The page does not replace source or database privileges. It does not provide row filtering, department administration, approvals, or expiring grants. Publication history covers policy changes; access events remain in the existing audit interface. Changing the token or refreshing the page clears in-memory policies and drafts.
 
 ## Complete the first authorized query
 
@@ -53,7 +64,7 @@ Management REST error bodies include a top-level correlationId, and HTTP request
 
 Never share authorization headers, tokens, source configuration, or raw query results in an issue. Query cursors belong to one process and are lost when that process restarts.
 
-This page manages data sources only. Schema discovery, query execution, tenant isolation, and result continuation use the existing MCP tools and authorization contracts; the UI does not add a schema or query API.
+The page uses existing APIs to manage data sources and table/column policies. Schema discovery, query execution, tenant isolation, and result continuation use the existing MCP tools and authorization contracts; the UI does not add a schema or query API.
 
 ## Pilot status
 
