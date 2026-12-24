@@ -190,3 +190,84 @@ func (p *tlsRecordingProbe) Test(_ context.Context, _ model.DatabaseType, c mode
 	p.last = c
 	return true, nil
 }
+
+func TestUnavailableGBase8tRejectedByWizard(t *testing.T) {
+	ctx := context.Background()
+	db, e := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "state.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = db.Exec(`CREATE TABLE data_sources (id text primary key, name text, type text, config json not null, status text, owner_id text not null default '', tenant_id text not null default '', shared_read_only boolean not null default false, created_at datetime, updated_at datetime, UNIQUE (tenant_id, name))`).Error; e != nil {
+		t.Fatal(e)
+	}
+	for _, migrate := range []func(*gorm.DB) error{onboarding.Migrate, onboarding.MigrateCompletions, onboarding.MigrateQuota} {
+		if e = migrate(db); e != nil {
+			t.Fatal(e)
+		}
+	}
+	vault, e := security.NewCredentialVaultWithKeyring("test", map[string][]byte{"test": []byte(strings.Repeat("a", 32))})
+	if e != nil {
+		t.Fatal(e)
+	}
+	flow, e := onboarding.New(db, time.Minute)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := onboarding.Principal{Issuer: "iss", Subject: "user", Tenant: "tenant"}
+	id, e := flow.Begin(ctx, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := &testAuth{actor: Actor{Issuer: p.Issuer, Subject: p.Subject, Tenant: p.Tenant, UserID: "user", CSRF: "x"}, allow: true, csrf: true}
+	probe := &testProbe{}
+	h, e := New(db, vault, validRestricted{}, a, testStore{flow, id, p}, probe, &testAudit{}, []model.DatabaseType{model.DatabaseTypeMySQL, model.DatabaseTypeGBase8t})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if h.AllowsSourceType(model.DatabaseTypeGBase8t) || !h.AllowsSourceType(model.DatabaseTypeMySQL) {
+		t.Error("wrong wizard availability")
+	}
+	w := httptest.NewRecorder()
+	h.Types(w, httptest.NewRequest("GET", "https://example.test/onboarding/source-types", nil))
+	if w.Code != 200 || strings.Contains(w.Body.String(), `"type":"gbase_8t"`) || !strings.Contains(w.Body.String(), `"type":"mysql"`) {
+		t.Errorf("wrong catalog: %s", w.Body.String())
+	}
+	body := `{"name":"orders","type":"gbase_8t","config":{"host":"db.test","port":9088,"database":"orders","username":"reader","password":"synthetic-secret"}}`
+	for _, action := range []string{"test", "sources"} {
+		w = httptest.NewRecorder()
+		h.ServeFlow(w, httptest.NewRequest("POST", "https://example.test/onboarding", bytes.NewBufferString(body)), id, action)
+		if w.Code != 400 {
+			t.Errorf("%s accepted: %d", action, w.Code)
+		}
+	}
+	var count int64
+	if e = db.Table("data_sources").Count(&count).Error; e != nil || count != 0 {
+		t.Fatalf("create mutated source: count=%d err=%v", count, e)
+	}
+	repo, e := repository.NewDataSourceRepository(db, vault)
+	if e != nil {
+		t.Fatal(e)
+	}
+	ds := &model.DataSource{ID: uuid.NewString(), Name: "existing", Type: model.DatabaseTypeGBase8t, OwnerID: "user", TenantID: "tenant", Config: model.DataSourceConfig{Host: "127.0.0.1", Port: 9088, Database: "orders", Username: "reader", Password: "old-synthetic"}}
+	if e = repo.Create(ctx, ds); e != nil {
+		t.Fatal(e)
+	}
+	updateID, e := flow.BeginBoundedUpdate(ctx, p, ds.ID, 4, 8, 16)
+	if e != nil {
+		t.Fatal(e)
+	}
+	updateBody := strings.Replace(body, `"name":"orders"`, `"name":""`, 1)
+	audit := &updateAuditStub{}
+	pool := &invalidatorStub{}
+	for _, action := range []string{"test", "update"} {
+		w = httptest.NewRecorder()
+		h.ServeUpdateFlow(w, httptest.NewRequest("POST", "https://example.test/onboarding", bytes.NewBufferString(updateBody)), flow, audit, pool, updateID, ds.ID, action)
+		if w.Code != 404 {
+			t.Errorf("existing type %s accepted: %d", action, w.Code)
+		}
+	}
+	saved, e := repo.GetByID(ctx, ds.ID)
+	if e != nil || saved.Config.Password != "old-synthetic" || probe.calls != 0 || probe.pins != 0 || pool.calls != 0 || audit.calls != 0 {
+		t.Fatal("unsupported path touched existing source or probe", e)
+	}
+}

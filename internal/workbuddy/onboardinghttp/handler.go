@@ -111,9 +111,15 @@ func jsonOut(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// typeEnabled excludes the registered GBase 8t placeholder until vendor-specific
+// restricted read-only connectivity is verified. Wire compatibility alone is insufficient.
+func (h *Handler) typeEnabled(t model.DatabaseType) bool {
+	return h != nil && t != model.DatabaseTypeGBase8t && h.types[t]
+}
+
 // AllowsSourceType reports the wizard type gate, not authorization, network, or connectivity.
 func (h *Handler) AllowsSourceType(t model.DatabaseType) bool {
-	return h != nil && h.types[t] && h.validator.IsSupportedDataSourceType(t)
+	return h.typeEnabled(t) && h.validator.IsSupportedDataSourceType(t)
 }
 
 // Types exposes ONLY deployment-approved onboarding connectors after auth.
@@ -197,7 +203,7 @@ func (h *Handler) ServeFlow(w http.ResponseWriter, r *http.Request, id, action s
 		reject(400)
 		return
 	}
-	if !h.types[req.Type] || strings.TrimSpace(req.Name) == "" || len(req.Name) > 255 || !hostPattern.MatchString(c.Host) || c.Port < 1 || c.Port > 65535 || len(c.AdditionalProps) != 0 || strings.Contains(strings.ToUpper(c.SSLRootCert), "PRIVATE KEY") {
+	if !h.typeEnabled(req.Type) || strings.TrimSpace(req.Name) == "" || len(req.Name) > 255 || !hostPattern.MatchString(c.Host) || c.Port < 1 || c.Port > 65535 || len(c.AdditionalProps) != 0 || strings.Contains(strings.ToUpper(c.SSLRootCert), "PRIVATE KEY") {
 		reject(400)
 		return
 	}
