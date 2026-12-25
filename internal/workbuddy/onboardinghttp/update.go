@@ -33,7 +33,7 @@ type updateInvalidator interface{ InvalidateDataSource(string) error }
 // Secrets must never be logged or returned. The recovered source ID is not
 // authorization: the caller must re-check current access when returning it.
 func (h *Handler) applyUpdate(ctx context.Context, store updateFlowStore, audit updateAudit, pool updateInvalidator, actor Actor, flowID, sourceID string, typ model.DatabaseType, cfg model.DataSourceConfig) (string, error) {
-	if !actorValid(actor) || store == nil || audit == nil || pool == nil || !h.types[typ] {
+	if !actorValid(actor) || store == nil || audit == nil || pool == nil || !h.typeEnabled(typ) {
 		return "", errors.New("update unavailable")
 	}
 	if !safeIdentifier.MatchString(cfg.Database) || !safeUsername.MatchString(cfg.Username) || (cfg.Schema != "" && !safeIdentifier.MatchString(cfg.Schema)) || !database.ValidOnboardingPassword(cfg.Password) {

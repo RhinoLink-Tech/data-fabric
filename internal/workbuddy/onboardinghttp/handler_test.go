@@ -67,11 +67,12 @@ func (validRestricted) IsSupportedDataSourceType(t model.DatabaseType) bool {
 }
 
 func TestDomesticTypesOfferedOnlyWithSession(t *testing.T) {
-	types := []model.DatabaseType{model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL, model.DatabaseTypeGBase8t}
+	types := []model.DatabaseType{model.DatabaseTypeOpenGauss, model.DatabaseTypeGaussDBPostgres, model.DatabaseTypeKingbaseES, model.DatabaseTypeOscar, model.DatabaseTypeOceanBaseMySQL, model.DatabaseTypeTDSQL}
 	allowed := map[model.DatabaseType]bool{}
 	for _, v := range types {
 		allowed[v] = true
 	}
+	allowed[model.DatabaseTypeGBase8t] = true
 	a := &testAuth{actor: Actor{Issuer: "issuer", Subject: "subject", Tenant: "tenant", UserID: "user", CSRF: "csrf"}, allow: true}
 	h := &Handler{validator: validRestricted{}, auth: a, types: allowed}
 	w := httptest.NewRecorder()
@@ -80,6 +81,9 @@ func TestDomesticTypesOfferedOnlyWithSession(t *testing.T) {
 		if !strings.Contains(w.Body.String(), `"type":"`+string(typ)+`"`) {
 			t.Fatalf("missing %s", typ)
 		}
+	}
+	if h.AllowsSourceType(model.DatabaseTypeGBase8t) || strings.Contains(w.Body.String(), `"type":"gbase_8t"`) {
+		t.Fatal("unavailable GBase 8t offered")
 	}
 	a.allow = false
 	w = httptest.NewRecorder()
@@ -116,9 +120,10 @@ func (valid) ValidateDataSourceConfiguration(*model.DataSourceConfig, model.Data
 	return nil
 }
 
-type testProbe struct{ calls int }
+type testProbe struct{ calls, pins int }
 
 func (p *testProbe) Pin(_ context.Context, _ model.DatabaseType, c model.DataSourceConfig) (model.DataSourceConfig, error) {
+	p.pins++
 	return c, nil
 }
 func (p *testProbe) Test(_ context.Context, _ model.DatabaseType, _ model.DataSourceConfig) (bool, error) {

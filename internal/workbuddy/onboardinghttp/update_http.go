@@ -75,7 +75,7 @@ func (h *Handler) ServeUpdateFlow(w http.ResponseWriter, r *http.Request, store 
 		typ = ds.Type
 		return nil
 	})
-	if e != nil || !h.types[typ] {
+	if e != nil || !h.typeEnabled(typ) {
 		reject(404)
 		return
 	}
