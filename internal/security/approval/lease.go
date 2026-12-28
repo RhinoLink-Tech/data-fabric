@@ -18,6 +18,15 @@ type Lease struct {
 	CheckedAt int64
 }
 
+// Never display an active grant or release data without the exact activation
+// event. Revocation remains possible even if historical evidence is unavailable.
+func hasActivation(tx *gorm.DB, row record, now int64) bool {
+	var e event
+	return tx.Where("request_id = ? AND version = ?", row.ID, row.Version).Take(&e).Error == nil &&
+		e.RequestID == row.ID && e.Tenant == row.Proposal.Target.Tenant && e.Actor == row.Reviewer &&
+		e.State == Active && e.At >= row.ReviewedAt && e.At >= row.Proposal.ValidFrom && e.At < row.Deadline && now >= e.At
+}
+
 // Current resolves the beneficiary on the metadata primary. A matching
 // approval without the activation event is not an executable lease.
 func (s *Store) Current(ctx context.Context, target Target) (Lease, error) {
@@ -43,14 +52,13 @@ func (s *Store) Current(ctx context.Context, target Target) (Lease, error) {
 			row.Reviewer == target.Subject || row.ReviewedAt < row.SubmittedAt {
 			return Request{}, ErrDenied
 		}
-		var activated event
-		if err := tx.Where("request_id = ? AND version = ?", row.ID, row.Version).Take(&activated).Error; err != nil ||
-			activated.RequestID != row.ID || activated.Tenant != target.Tenant || activated.Actor != row.Reviewer ||
-			activated.State != Active || activated.At < row.ReviewedAt || activated.At < p.ValidFrom || activated.At >= row.Deadline {
+		now, err := s.clock(tx)
+		if err != nil || !hasActivation(tx, row, now) {
 			return Request{}, ErrUnavailable
 		}
-		now, err := s.clock(tx)
-		if err != nil || now < activated.At {
+		beforeEvidence := now
+		now, err = s.clock(tx)
+		if err != nil || now < beforeEvidence {
 			return Request{}, ErrUnavailable
 		}
 		if now >= row.Deadline {

@@ -191,3 +191,30 @@ func TestIndependentStoresSerializeActivation(t *testing.T) {
 	}
 	concurrentActivation(t, storeForTest(t, a), storeForTest(t, b))
 }
+
+func TestMissingActivationEvidenceBlocksDisplayAndReadButNotRevocation(t *testing.T) {
+	s := fixture(t)
+	r := activateForTest(t, s)
+	if err := s.db.Where("request_id = ? AND version = ?", r.ID, r.Version).Delete(&event{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(verified("bob"), r.ID); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("displayed unverified status", err)
+	}
+	if _, err := s.Current(verified("east-agent"), r.Proposal.Target); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("accepted unverified status", err)
+	}
+	if _, err := s.Revoke(verified("bob"), r.ID, r.Version); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeadlineCrossedWhileCheckingEvidence(t *testing.T) {
+	s := fixture(t)
+	r := activateForTest(t, s)
+	now := int64(1598)
+	s.clock = func(*gorm.DB) (int64, error) { now++; return now, nil }
+	if _, err := s.Current(verified("east-agent"), r.Proposal.Target); !errors.Is(err, ErrDenied) {
+		t.Fatal("late read", err)
+	}
+}

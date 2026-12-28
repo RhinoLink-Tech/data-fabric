@@ -187,7 +187,7 @@ func (s *Store) Submit(ctx context.Context, p Proposal) (Request, error) {
 			if now < prior.Deadline {
 				// Only the current requester can retire a stale generation.
 				// A different row scope cannot steal a live relation slot.
-				if prior.Proposal.Target != p.Target || prior.Versions == a.Versions {
+				if prior.Versions == a.Versions || (prior.Proposal.Target != p.Target && prior.Versions.Binding == a.Versions.Binding) {
 					return Request{}, ErrConflict
 				}
 				terminal = Revoked
@@ -283,6 +283,9 @@ func (s *Store) access(ctx context.Context, id string, version int64, to State) 
 			}
 		}
 		if to == "" {
+			if r.State == Active && !hasActivation(tx, r, now) {
+				return Request{}, ErrUnavailable
+			}
 			if r.State == Active && (!a.ExecutionReady || r.Reviewer != a.BoundReviewer || now < r.Proposal.ValidFrom || now < r.ReviewedAt) {
 				return Request{}, ErrDenied
 			}
