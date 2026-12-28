@@ -26,6 +26,7 @@
       <nav class="management-tabs" role="tablist" aria-label="管理功能">
         <button id="sourcesTab" class="management-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="sourcesView" tabindex="0">数据源管理</button>
         <button id="policyTab" class="management-tab" type="button" role="tab" aria-selected="false" aria-controls="policyView" tabindex="-1">权限管理</button>
+        <button id="accessTab" class="management-tab" type="button" role="tab" aria-selected="false" aria-controls="accessView" tabindex="-1">访问申请</button>
       </nav>
       <div id="sourcesView" role="tabpanel" aria-labelledby="sourcesTab">
       <section class="card first-use-card" aria-labelledby="firstUseTitle">
@@ -97,9 +98,35 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
           <div id="policyHistoryWrap" class="table-wrap" hidden><table><thead><tr><th>版本</th><th>操作人</th><th>结果</th><th>时间</th></tr></thead><tbody id="policyHistoryRows"></tbody></table></div>
         </section>
       </section>
+      <section id="accessView" role="tabpanel" aria-labelledby="accessTab" hidden>
+        <div class="policy-intro">
+          <div class="policy-intro-icon" aria-hidden="true">✓</div>
+          <div><h2>申请与审批</h2><p>仅显示分配给当前身份的范围。批准后，由同一审批人单独确认生效。到期后网关会停止后续访问。</p></div>
+        </div>
+        <div id="accessNotice" class="notice" role="status" aria-live="polite" hidden></div>
+        <section class="card policy-card" aria-labelledby="accessTitle">
+          <div class="card-head">
+            <div><p class="eyebrow">TEMPORARY ACCESS</p><h2 id="accessTitle">临时访问</h2><p id="accessSummary">请先填写身份令牌，再读取申请范围。</p></div>
+            <button id="accessReload" class="button secondary" type="button">↻ 刷新</button>
+          </div>
+          <div id="accessItems" class="access-items"></div>
+        </section>
+      </section>
     </main>
     <footer><span>Data Fabric 管理 API</span><a href="/api/v1/database/types" target="_blank" rel="noreferrer">查看连接器支持目录</a></footer>
   </div>
+  <dialog id="accessDialog" aria-labelledby="accessDialogTitle">
+    <form id="accessForm">
+      <div class="dialog-head"><div><p class="eyebrow">ACCESS REQUEST</p><h2 id="accessDialogTitle">申请临时访问</h2></div><button id="accessClose" class="icon-button" type="button" aria-label="关闭">×</button></div>
+      <p class="policy-hint" id="accessTarget"></p>
+      <fieldset class="access-fields"><legend>可读取字段</legend><div id="accessRead"></div></fieldset>
+      <fieldset class="access-fields"><legend>可发现字段</legend><div id="accessMetadata"></div></fieldset>
+      <label class="field"><span>使用目的</span><input id="accessPurpose" required maxlength="240" autocomplete="off" placeholder="例如 核对当天的异常订单"></label>
+      <label class="field"><span>有效时长（秒）</span><input id="accessDuration" required type="number" min="1" step="1"><small id="accessDurationHint"></small></label>
+      <div class="form-error" id="accessFormError" role="alert" hidden></div>
+      <div class="dialog-actions"><span class="spacer"></span><button class="button quiet" type="button" id="accessCancel">取消</button><button class="button primary" id="accessSubmit" type="submit">提交申请</button></div>
+    </form>
+  </dialog>
   <dialog id="editorDialog" aria-labelledby="editorTitle">
     <form id="sourceForm" novalidate>
       <div class="dialog-head"><div><p class="eyebrow">DATA SOURCE</p><h2 id="editorTitle">添加数据源</h2></div><button id="closeDialog" class="icon-button" type="button" aria-label="关闭">×</button></div>
@@ -144,6 +171,20 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
         </div>
         <div id="policyFilters" class="policy-scope-list"></div>
         <p id="policyFilterHint" class="policy-form-note"></p>
+        <div id="approvalSettings" class="policy-scope approval-settings" hidden>
+          <label class="approval-switch"><input id="approvalRequired" type="checkbox">此范围需要审批，发布后不直接授权</label>
+          <div id="approvalFields" hidden>
+            <div class="form-grid">
+              <label class="field"><span>授权对象类型</span><select id="approvalKind"><option value="application">应用或 Agent</option><option value="member">成员本人</option></select></label>
+              <label class="field"><span>行范围标识</span><input id="approvalName" placeholder="例如 east-orders" autocomplete="off"></label>
+              <label class="field" id="approvalSponsorField"><span>应用申请人 ID</span><input id="approvalSponsor" autocomplete="off"></label>
+              <label class="field"><span>独立审批人 ID</span><input id="approvalReviewer" autocomplete="off"></label>
+              <label class="field"><span>最长时限（秒）</span><input type="number" id="approvalSeconds" min="1" max="86400" step="1"></label>
+              <label class="field"><span>主体版本</span><input type="number" id="approvalVersion" min="1" step="1"></label>
+            </div>
+            <p class="policy-form-note">请设置行条件并指定一张表。每个身份在此数据源只能有一个申请范围。修改模板会使该数据源已有的临时授权失效，移除最后一个范围后仍保留审批要求。</p>
+          </div>
+        </div>
       </section>
       <div class="policy-scope-heading"><div><h3>可查看的结构</h3><p>可在表目录和字段说明中发现的范围。</p></div><button id="policyAddMetadata" class="button secondary" type="button">＋ 添加表</button></div>
       <div id="policyMetadataScopes" class="policy-scope-list"></div>
@@ -163,6 +204,7 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
     </div>
   </dialog>
   <script src="/ui/app.js" defer></script>
+  <script src="/ui/access.js" defer></script>
   <script src="/ui/policy.js" defer></script>
 </body>
 </html>

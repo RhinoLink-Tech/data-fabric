@@ -67,7 +67,7 @@ async function setup(options = {}) {
   const fetch = async (url, req = {}) => {
     calls.push({ url, method: req.method || "GET", body: req.body ? JSON.parse(req.body) : null, token: req.headers.Authorization });
     if (url === "/internal/table-policy") {
-      const body = { status: { revision: String(revision), fresh }, policy: structuredClone(policy), rowFilterSources: options.rowSources };
+      const body = { status: { revision: String(revision), fresh }, policy: structuredClone(policy), rowFilterSources: options.rowSources, accessApprovals: options.approvals };
       if (policyGate) await policyGate;
       return options.denied ? reply({ code: "FORBIDDEN" }, 403) : reply(body);
     }
@@ -459,4 +459,66 @@ test("only enables row rules on supporting gateways and registered connector fam
   assert.equal(b.$("policyAddFilter").disabled, true);
   await b.input("policySourceID", "source-a");
   assert.equal(b.$("policyAddFilter").disabled, false);
+});
+
+async function approvalTemplate() {
+  const a = await setup({ rowSources, approvals: true });
+  await draftRows(a);
+  assert.equal(a.$("approvalSettings").hidden, false);
+  a.$("approvalRequired").checked = true;
+  a.$("approvalRequired").dispatch("change");
+  await a.input("approvalName", "east");
+  await a.input("approvalSponsor", "sponsor");
+  await a.input("approvalReviewer", "reviewer");
+  return a;
+}
+
+test("publishing a temporary ceiling never creates a standing rule", async () => {
+  const a = await approvalTemplate();
+  a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  await a.click("policyValidate"); await a.click("policyPublish");
+  const source = a.policy().data_sources["source-c"];
+  assert.equal(source.rules, undefined);
+  assert.equal(source.row_rules, undefined);
+  assert.equal(source.approval.bindings.length, 1);
+  const b = source.approval.bindings[0];
+  assert.equal(b.kind, "application"); assert.equal(b.name, "east");
+  assert.equal(b.sponsor, "sponsor"); assert.equal(b.reviewer, "reviewer");
+  assert.equal(b.max_seconds, 3600); assert.equal(b.subject_version, 1);
+  assert.equal(b.rule.filters[0].from, "tenant_id");
+  const actions = a.$("policyRows").children.at(-1).children[4].children[0].children;
+  actions[0].dispatch("click"); await a.flush();
+  assert.equal(a.$("approvalRequired").disabled, true);
+  assert.equal(a.$("approvalReviewer").value, "reviewer");
+  await a.click("policyRuleCancel"); actions[1].dispatch("click"); await a.flush();
+  await a.click("policyValidate");
+  const after = a.calls.filter((r) => r.url.endsWith("/validate")).at(-1).body.policy;
+  assert.deepEqual(after.data_sources["source-c"], { approval: { bindings: [] } });
+});
+
+test("separates reviewer, beneficiary and sponsor before submission", async () => {
+  const a = await approvalTemplate();
+  for (const value of ["sponsor", "agent-a"]) {
+    await a.input("approvalReviewer", value);
+    a.$("policyRuleForm").dispatch("submit"); await a.flush();
+    assert.match(a.$("policyRuleError").textContent, /独立审批人/);
+  }
+  await a.input("approvalReviewer", "reviewer");
+  await a.input("approvalSeconds", "86401");
+  a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  assert.match(a.$("policyRuleError").textContent, /86400/);
+  assert.ok(!a.calls.some((r) => r.method === "POST"));
+  await a.input("bearerToken", "another");
+  assert.equal(a.$("approvalSponsor").value, "");
+  assert.equal(a.$("approvalReviewer").value, "");
+  assert.equal(a.$("approvalSettings").hidden, true);
+});
+
+test("limits the temporary editor to explicitly enabled servers", async () => {
+  const a = await setup({ rowSources }); await draftRows(a);
+  assert.equal(a.$("approvalSettings").hidden, true);
+  await a.click("policyRuleCancel");
+  await a.click("accessTab"); assert.equal(a.$("accessView").hidden, false);
+  assert.equal(a.$("policyView").hidden, true);
+  await a.click("sourcesTab"); assert.equal(a.$("accessView").hidden, true);
 });
