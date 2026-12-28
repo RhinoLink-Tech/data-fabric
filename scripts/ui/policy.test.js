@@ -9,6 +9,12 @@ const vm = require("node:vm");
 
 const script = fs.readFileSync(path.join(__dirname, "../../cmd/server/ui/policy.js"), "utf8");
 
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+  return { promise, resolve, reject };
+}
+
 class Element {
   constructor(tag = "div") {
     this.tagName = tag.toUpperCase(); this.id = ""; this.value = ""; this.textContent = "";
@@ -55,6 +61,7 @@ async function setup(options = {}) {
   let policy = structuredClone(options.policy || template);
   let revision = 4, fresh = options.fresh !== false;
   let validateRevision = null, failPublish = 0, policyGate = null, validateGate = null, publishGate = null;
+  let historyGate = null;
   const calls = [];
   const reply = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   const fetch = async (url, req = {}) => {
@@ -67,7 +74,10 @@ async function setup(options = {}) {
     if (url.startsWith("/api/v1/datasources")) return reply({ success: true, data: { total: 2, dataSources: [
       { id: "source-a", name: "订单库" }, { id: "source-b", name: "客户库" },
     ] } });
-    if (url.startsWith("/internal/table-policy/publications")) return reply({ publications: [{ revision: 4, publishedBy: "admin", outcome: "activated", createdAt: "2026-12-22T08:00:00Z" }] });
+    if (url.startsWith("/internal/table-policy/publications")) {
+      if (historyGate) return reply(await historyGate);
+      return reply({ publications: [{ revision: 4, publishedBy: "admin", outcome: "activated", createdAt: "2026-12-22T08:00:00Z" }] });
+    }
     if (url === "/internal/table-policy/validate") {
       if (validateGate) await validateGate;
       return reply({ valid: true, expectedRevision: String(validateRevision || revision) });
@@ -113,6 +123,7 @@ async function setup(options = {}) {
     setFresh: (value) => { fresh = value; },
     setFailPublish: (value) => { failPublish = value; },
     setPolicyGate: (value) => { policyGate = value; },
+    setHistoryGate: (value) => { historyGate = value; },
     setValidateGate: (value) => { validateGate = value; },
     setPublishGate: (value) => { publishGate = value; },
   };
@@ -291,6 +302,64 @@ test("double clicks cannot submit two publications", async () => {
   assert.equal(a.calls.filter((r) => r.url.endsWith("/publish")).length, 1);
   release(); await a.flush();
   assert.equal(a.revision(), 5);
+});
+
+for (const lateResult of ["success", "failure"]) {
+  test("a late history " + lateResult + " cannot replace a newer refresh in the same policy generation", async () => {
+    const a = await setup();
+    const old = deferred();
+    a.setHistoryGate(old.promise);
+    await a.load();
+    a.setHistoryGate(null);
+    // Simulate an already queued refresh, without reloading the policy or changing token.
+    await a.click("policyHistoryReload");
+    assert.equal(a.calls.filter((r) => r.url.includes("/publications")).length, 2);
+    const revision = () => a.$("policyHistoryRows").children[0].children[0].textContent;
+    assert.equal(revision(), "4");
+    if (lateResult === "failure") old.reject(new Error("late failure"));
+    else old.resolve({ publications: [{ revision: 3, publishedBy: "old", outcome: "activated" }] });
+    await a.flush();
+    assert.equal(revision(), "4");
+    assert.equal(a.$("policyHistoryWrap").hidden, false);
+    assert.equal(a.$("policyHistoryMessage").hidden, true);
+    assert.equal(a.$("policyHistoryReload").disabled, false);
+  });
+}
+
+test("unrelated renders and an earlier history completion leave the latest refresh pending", async () => {
+  const a = await setup();
+  const old = deferred(), latest = deferred();
+  a.setHistoryGate(old.promise);
+  await a.load();
+  a.setHistoryGate(latest.promise);
+  await a.click("policyHistoryReload");
+  a.showSource("source-b");
+  assert.equal(a.$("policyHistoryReload").disabled, true);
+  old.resolve({ publications: [] }); await a.flush();
+  assert.equal(a.$("policyHistoryReload").disabled, true);
+  latest.resolve({ publications: [] }); await a.flush();
+  assert.equal(a.$("policyHistoryReload").disabled, false);
+});
+
+test("a previous identity's publish completion cannot unlock the current publication", async () => {
+  const a = await setup();
+  const old = deferred(), latest = deferred();
+  await a.load(); await a.addRule(); await a.click("policyValidate");
+  a.setPublishGate(old.promise); await a.click("policyPublish");
+  assert.equal(a.$("policyPublish").disabled, true);
+  await a.input("bearerToken", "new-token"); await a.click("policyTab");
+  await a.addRule("source-b"); await a.click("policyValidate");
+  assert.equal(a.$("policyPublish").disabled, false);
+  a.setPublishGate(latest.promise); await a.click("policyPublish");
+  assert.deepEqual(a.calls.filter((r) => r.url.endsWith("/publish")).map((r) => r.token),
+    ["Bearer admin-token", "Bearer new-token"]);
+  old.reject(new Error("late failure")); await a.flush();
+  assert.equal(a.$("policyPublish").disabled, true);
+  assert.equal(a.$("policyPreviewDialog").open, true);
+  assert.equal(a.$("policyPreviewError").hidden, true);
+  latest.resolve(); await a.flush();
+  assert.equal(a.$("policyRevision").textContent, "当前版本 5");
+  assert.equal(a.$("policyPreviewDialog").open, false);
 });
 
 test("switching identity clears displayed rules and publication history", async () => {
