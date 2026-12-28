@@ -66,6 +66,9 @@ async function setup(options = {}) {
   const reply = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   const fetch = async (url, req = {}) => {
     calls.push({ url, method: req.method || "GET", body: req.body ? JSON.parse(req.body) : null, token: req.headers.Authorization });
+    if (options.access && url.startsWith("/api/v1/access-requests")) {
+      return options.access(url, req, reply);
+    }
     if (url === "/internal/table-policy") {
       const body = { status: { revision: String(revision), fresh }, policy: structuredClone(policy), rowFilterSources: options.rowSources, accessApprovals: options.approvals };
       if (policyGate) await policyGate;
@@ -93,10 +96,15 @@ async function setup(options = {}) {
     throw new Error("Unexpected " + url);
   };
   const listeners = {};
-  const window = { confirm: () => true, addEventListener(type, fn) { listeners[type] = fn; } };
+  const window = { confirm: options.confirm || (() => true), addEventListener(type, fn) { listeners[type] = fn; } };
   const document = { getElementById: $, createElement: (tag) => new Element(tag) };
   const context = { document, window, fetch, console, Intl, AbortSignal, Map, JSON, Number, Object, String, Array, Set, Error };
   vm.createContext(context);
+  if (options.access) {
+    context.setTimeout = () => 0;
+    context.clearTimeout = () => {};
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../../cmd/server/ui/access.js"), "utf8"), context);
+  }
   vm.runInContext(script, context);
   const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
   const click = async (id) => { $(id).dispatch("click"); await flush(); };
@@ -521,4 +529,58 @@ test("limits the temporary editor to explicitly enabled servers", async () => {
   await a.click("accessTab"); assert.equal(a.$("accessView").hidden, false);
   assert.equal(a.$("policyView").hidden, true);
   await a.click("sourcesTab"); assert.equal(a.$("accessView").hidden, true);
+});
+
+function accessItem(source, id) {
+  const start = Math.floor(Date.now() / 1000);
+  const scope = { source_id: source, kind: "application", subject: "agent", tenant_id: "sales",
+    schema: "sales", table: "orders", row_scope: "east", read: ["id"], metadata: [], max_seconds: 600 };
+  return { ...scope, can_review: true, request: { ...scope, id, state: "pending", version: 3,
+    requester: "sponsor", purpose: "order review", valid_from: start, expires_at: start + 600 } };
+}
+
+test("distinguishes the source and request on decisions for identical table and row names", async () => {
+  const bindings = [accessItem("shanghai", "request-a"), accessItem("ningbo", "request-b")];
+  const prompts = [];
+  const a = await setup({
+    confirm: (message) => { prompts.push(message); return prompts.length === 2; },
+    access: (url, req, reply) => req.method === "POST"
+      ? reply({ code: "ACCESS_REQUEST_CONFLICT" }, 409) : reply({ revision: 7, bindings }),
+  });
+  await a.input("bearerToken", "reviewer"); await a.click("accessTab");
+  const decide = (i) => a.$("accessItems").children[i].children[1].children[1].dispatch("click");
+  decide(0); await a.flush();
+  assert.match(prompts[0], /数据源 shanghai/);
+  assert.match(prompts[0], /申请 request-a · 版本 3/);
+  assert.equal(a.calls.filter((r) => r.method === "POST").length, 0);
+  decide(1); await a.flush();
+  assert.match(prompts[1], /数据源 ningbo/);
+  assert.match(prompts[1], /申请 request-b · 版本 3/);
+  const posts = a.calls.filter((r) => r.method === "POST");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, "/api/v1/access-requests/request-b/approve");
+  assert.deepEqual(posts[0].body, { expected_version: 3 });
+  assert.match(a.$("accessNotice").textContent, /请刷新/);
+  assert.equal(a.$("accessItems").children.length, 0);
+});
+
+test("discards a late access catalogue after an identity change and shows the source on the new form", async () => {
+  const gate = deferred();
+  const first = accessItem("prior-source", "prior-id");
+  const next = { ...accessItem("new-source", "new-id"), request: null, can_review: false, can_request: true };
+  const a = await setup({ access: async (url, req, reply) => {
+    if (req.headers.Authorization === "Bearer prior") await gate.promise;
+    return reply({ revision: 1, bindings: [req.headers.Authorization === "Bearer prior" ? first : next] });
+  } });
+  await a.input("bearerToken", "prior"); await a.click("accessTab");
+  await a.input("bearerToken", "new"); await a.click("accessReload");
+  gate.resolve(); await a.flush();
+  const tools = a.$("accessItems").children[0].children[1];
+  assert.equal(tools.children[1].textContent, "发起申请");
+  tools.children[1].dispatch("click");
+  assert.match(a.$("accessTarget").textContent, /数据源 new-source/);
+  assert.doesNotMatch(a.$("accessTarget").textContent, /prior-source/);
+  await a.input("bearerToken", "");
+  assert.equal(a.$("accessTarget").textContent, "");
+  assert.equal(a.$("accessDialog").open, false);
 });

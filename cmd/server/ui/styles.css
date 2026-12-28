@@ -1000,7 +1000,14 @@ input:focus,select:focus,textarea:focus {
 .access-info { min-width:0; overflow-wrap:anywhere }
 .access-info h3 { margin:0 0 9px; font-size:15px }
 .access-info p { margin:4px 0; font-size:13px; line-height:1.55 }
-.access-info .source-detail { font-size:12px; color:var(--muted) }
+.access-info .source-detail {
+  max-width:none;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  font-size:12px;
+  color:var(--muted)
+}
+.access-tools .status-pill { font-size:12px }
 .access-tools {
   display:flex;
   flex-wrap:wrap;

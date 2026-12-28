@@ -52,7 +52,7 @@
   function open(item) {
     if (busy || token() !== identity) return;
     close(); selected = item;
-    $("accessTarget").textContent = title(item) + " · " + details(item);
+    $("accessTarget").textContent = title(item) + " · " + details(item) + " · 数据源 " + item.source_id;
     for (const [id, names] of [["accessRead", item.read], ["accessMetadata", item.metadata]]) {
       for (const name of names) {
         const label = el("label", "access-check");
@@ -69,7 +69,8 @@
   function action(item, name, version) {
     if (busy || token() !== identity || !item.request) return;
     const r = item.request;
-    const question = [labels[name] + "？", title(item), details(item), "读取 " + r.read.join("、"),
+    const question = [labels[name] + "？", "数据源 " + item.source_id, title(item), details(item),
+      "申请 " + r.id + " · 版本 " + version, "读取 " + r.read.join("、"),
       "发现 " + (r.metadata.join("、") || "无"), "截至 " + time(r.expires_at)].join("\n");
     if (!window.confirm(question)) return;
     void change("/" + encodeURIComponent(r.id) + "/" + name, { expected_version: version });
@@ -96,7 +97,8 @@
       }
       const state = r ? r.state : "";
       const label = ended && state !== "expired" ? "已到时 · 待刷新" : r ? states[state] || "待核实" : "无进行中的申请";
-      tools.appendChild(el("span", "status-pill " + (state === "active" && !ended ? "status-active" : ""), label));
+      const badge = !r || ended ? "status-inactive" : state === "active" ? "status-active" : "status-error";
+      tools.appendChild(el("span", "status-pill " + badge, label));
       const add = (name, primary) => {
         const btn = el("button", "button " + (primary ? "primary" : "secondary"), labels[name] || "发起申请");
         btn.type = "button";
