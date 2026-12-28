@@ -20,7 +20,7 @@ For production, keep security.enable_auth set to true, serve the page through HT
 
 The form is intentionally generic. Some connectors require connector-specific configuration that must be provided through Additional properties; the UI does not expose schema browsing or query editing.
 
-## Configure table and column policies
+## Configure table, column and row policies
 
 Select the permissions tab, enter an administrator Bearer JWT, and load the current policy. The Permissions action in a source row opens the same view filtered to that source. Policy management always requires an administrator. If the endpoint is unavailable, confirm that the deployment has enabled [managed table/column authorization](security/table-level-authorization.md). The page does not perform initial policy bootstrap.
 
@@ -29,7 +29,15 @@ Select the permissions tab, enter an administrator Bearer JWT, and load the curr
 3. Save changes to a draft, validate and preview the full existing and proposed policies, then publish. Publication replaces the complete policy. Column grants from all matching rules are combined. The page preserves existing administrator-override settings and does not edit them.
 4. On a revision conflict, the page retains the draft and stops publication. Copy any needed draft content, reload the latest policy, and review the changes again. After publication the page reports the current node's version. In multi-node deployments, verify each owner using the [policy synchronization guidance](security/table-level-authorization.md#versioned-policy-updates).
 
-The page does not replace source or database privileges. It does not provide row filtering, department administration, approvals, or expiring grants. Publication history covers policy changes; access events remain in the existing audit interface. Changing the token or refreshing the page clears in-memory policies and drafts.
+### Apply different row limits to two Agents on the same source
+
+The row section appears when the gateway advertises row filtering. PostgreSQL and MySQL support this preview. On a test source, specify both tenant and user, one schema and table, and explicit columns. Give each Agent read access to `sales.orders.id` and add metadata access for discovery if needed. Add an equality on `region` with fixed value `east` for one Agent and `south` for the other. Identity options bind the authenticated tenant ID or user ID. All conditions must match. Filter columns may remain hidden. Fixed values are visible in policy history. Keep secrets out of policies.
+
+Use one rule per tenant, user and table. A source cannot combine row rules with ordinary grants or administrator override. Migrate existing grants together in a reviewed draft or pilot on a separate source. Validate and publish, then run `SELECT id FROM sales.orders ORDER BY id` as both users. Check IDs, counts and continuations. After a filter change reaches every node, check the old cursors are rejected.
+
+The preview supports single-table projections, a single `COUNT(column)`, bound equality predicates and single-column sorting. Use the request batch size for paging. Joins, subqueries, wildcards and SQL LIMIT are rejected on these sources.
+
+Source and database privileges remain separate. Department administration, approvals and expiring grants are outside this page. Publication history covers policy changes; access events remain in the existing audit interface. Changing the token or refreshing the page clears in-memory policies and drafts.
 
 ## Complete the first authorized query
 

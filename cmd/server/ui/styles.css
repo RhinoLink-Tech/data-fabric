@@ -848,6 +848,35 @@ input:focus,select:focus,textarea:focus {
   gap:10px;
   align-items:end
 }
+.policy-row-filter {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto;
+  align-items:end;
+  gap:10px
+}
+.policy-row-filter .field {
+  min-width:0;
+  margin:0
+}
+.policy-row-filter .policy-scope-remove {
+  grid-column:4
+}
+.policy-filter-text {
+  display:block;
+  margin-top:4px;
+  color:#2859aa;
+  font-size:12px;
+  overflow-wrap:anywhere
+}
+@media(max-width:700px) {
+  .policy-row-filter {
+    grid-template-columns:minmax(0,1fr)
+  }
+  .policy-row-filter .policy-scope-remove {
+    grid-column:auto;
+    justify-self:end
+  }
+}
 .policy-scope-columns {
   display:grid;
   grid-template-columns:1fr 2fr;

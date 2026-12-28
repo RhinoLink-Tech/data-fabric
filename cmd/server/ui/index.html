@@ -75,9 +75,9 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
       <section id="policyView" role="tabpanel" aria-labelledby="policyTab" hidden>
         <div class="policy-intro">
           <div class="policy-intro-icon" aria-hidden="true">✓</div>
-          <div><h2>表与列权限</h2><p>按用户和租户配置数据源的可读表、字段与结构可见范围。变更须校验并发布后才会生效。</p></div>
+          <div><h2>数据访问权限</h2><p>按用户和租户配置可读表、字段、行范围和可见结构。变更须校验并发布后才会生效。</p></div>
         </div>
-        <div class="policy-boundary"><strong>当前支持表列策略</strong><span>行级权限、部门管理、审批与到期回收仍在建设中。数据源访问和数据库自身权限仍需分别配置。</span></div>
+        <div class="policy-boundary"><strong>授权范围</strong><span id="policyCapabilities">读取策略后可查看网关支持的权限。数据源访问和数据库账号权限仍需分别配置。</span></div>
         <div id="policyNotice" class="notice" role="status" aria-live="polite" hidden></div>
         <section class="card policy-card" aria-labelledby="policyTitle">
           <div class="card-head">
@@ -137,9 +137,17 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
       <p class="policy-form-note">用户与租户至少填写一项。两项均填时，必须同时匹配。</p>
       <div class="policy-scope-heading"><div><h3>可读取的数据</h3><p>可用于查询、筛选、关联和排序的表与字段。</p></div><button id="policyAddRead" class="button secondary" type="button">＋ 添加表</button></div>
       <div id="policyReadScopes" class="policy-scope-list"></div>
+      <section id="policyRowSection" aria-labelledby="policyRowTitle" hidden>
+        <div class="policy-scope-heading">
+          <div><h3 id="policyRowTitle">行权限</h3><p>仅返回同时满足以下所有条件的行。过滤字段可以对用户隐藏。</p></div>
+          <button id="policyAddFilter" type="button" class="button secondary">＋ 添加条件</button>
+        </div>
+        <div id="policyFilters" class="policy-scope-list"></div>
+        <p id="policyFilterHint" class="policy-form-note"></p>
+      </section>
       <div class="policy-scope-heading"><div><h3>可查看的结构</h3><p>可在表目录和字段说明中发现的范围。</p></div><button id="policyAddMetadata" class="button secondary" type="button">＋ 添加表</button></div>
       <div id="policyMetadataScopes" class="policy-scope-list"></div>
-      <p class="policy-form-note">读取和结构可见是独立权限。留空的目录或 Schema 只匹配未指定的部分；“*”表示匹配所有。</p>
+      <p class="policy-form-note">读取和结构可见是独立权限。普通规则可用 * 匹配所有。行权限要求指定 Schema、表和字段。</p>
       <div id="policyRuleError" class="form-error" role="alert" hidden></div>
       <div class="dialog-actions"><span class="spacer"></span><button id="policyRuleCancel" class="button quiet" type="button">取消</button><button id="policyRuleSave" class="button primary" type="submit">保存到草稿</button></div>
     </form>
