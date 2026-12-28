@@ -2,6 +2,7 @@ package table_formats
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -250,5 +251,16 @@ func TestHudiIncrementalQueryDoesNotInventAQueryProtocol(t *testing.T) {
 	}
 	if _, err := NewHudiIncrementalQuery(driver).QueryIncremental(context.Background(), request); err == nil {
 		t.Fatal("expected explicit missing query-engine error")
+	}
+}
+
+func TestGetPendingCompactionUnsupported(t *testing.T) {
+	query := NewHudiIncrementalQuery(nil)
+	instants, err := query.GetPendingCompaction(context.Background(), "customers")
+	if !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("GetPendingCompaction returned %v, %v; want an unsupported error", instants, err)
+	}
+	if instants != nil {
+		t.Fatalf("expected no compaction result, got %#v", instants)
 	}
 }
