@@ -358,5 +358,6 @@ func TestMySQLConcurrentReview(t *testing.T) {
 	if err := Migrate(b); err != nil {
 		t.Fatal("repeat MySQL migration failed")
 	}
+	concurrentActivation(t, storeForTest(t, a), storeForTest(t, b))
 	concurrentReview(t, storeForTest(t, a), storeForTest(t, b))
 }

@@ -183,10 +183,16 @@ func (s *Store) Submit(ctx context.Context, p Proposal) (Request, error) {
 			if prior.Deadline != prior.Proposal.ExpiresAt || slotKey(prior.Proposal.Target) != slot {
 				return Request{}, ErrUnavailable
 			}
+			terminal := Expired
 			if now < prior.Deadline {
-				return Request{}, ErrConflict
+				// Only the current requester can retire a stale generation.
+				// A different row scope cannot steal a live relation slot.
+				if prior.Proposal.Target != p.Target || prior.Versions == a.Versions {
+					return Request{}, ErrConflict
+				}
+				terminal = Revoked
 			}
-			if _, err := transition(tx, prior, Expired, "", now); err != nil {
+			if _, err := transition(tx, prior, terminal, a.Actor, now); err != nil {
 				return Request{}, err
 			}
 		case !errors.Is(err, gorm.ErrRecordNotFound):
@@ -216,9 +222,20 @@ func (s *Store) Review(ctx context.Context, id string, version int64, approve bo
 }
 
 // Withdraw cancels a pending request or a decision awaiting publication.
-// Revoking an active grant requires a separate execution-side transaction.
+// Call Revoke to close a published grant.
 func (s *Store) Withdraw(ctx context.Context, id string, version int64) (Request, error) {
 	return s.access(ctx, id, version, Withdrawn)
+}
+
+// Activate makes the reviewed scope eligible for live execution checks.
+// A pending approval is never sufficient, even after the requested start.
+func (s *Store) Activate(ctx context.Context, id string, version int64) (Request, error) {
+	return s.access(ctx, id, version, Active)
+}
+
+// Revoke closes the slot and journals the transition in the same transaction.
+func (s *Store) Revoke(ctx context.Context, id string, version int64) (Request, error) {
+	return s.access(ctx, id, version, Revoked)
 }
 
 func (s *Store) Get(ctx context.Context, id string) (Request, error) {
@@ -247,26 +264,55 @@ func (s *Store) access(ctx context.Context, id string, version int64, to State) 
 			return Request{}, ErrDenied
 		}
 		own := a.Actor == r.Requester
-		if !a.canReview(r.Request) && !(own && (to == "" || to == Withdrawn)) {
+		if !a.canReview(r.Request) && !(own && (to == "" || to == Withdrawn || to == Revoked)) {
 			return Request{}, ErrDenied
 		}
 		now, err := s.clock(tx)
 		if err != nil || now < r.SubmittedAt {
 			return Request{}, ErrUnavailable
 		}
-		if r.State == Pending || r.State == ApprovedPendingPublication {
+		if r.State == Pending || r.State == ApprovedPendingPublication || r.State == Active {
 			if r.Slot == nil || *r.Slot != slotKey(r.Proposal.Target) {
 				return Request{}, ErrUnavailable
 			}
 			if now >= r.Deadline {
-				r.State = Expired
+				if to != "" {
+					return Request{}, ErrConflict
+				}
+				return transition(tx, r, Expired, "", now)
 			}
 		}
 		if to == "" {
+			if r.State == Active && (!a.ExecutionReady || r.Reviewer != a.BoundReviewer || now < r.Proposal.ValidFrom || now < r.ReviewedAt) {
+				return Request{}, ErrDenied
+			}
 			return r.Request, nil
 		}
-		if r.Version != version || !(r.State == Pending || (to == Withdrawn && r.State == ApprovedPendingPublication)) {
+		if version != r.Version {
 			return Request{}, ErrConflict
+		}
+		switch to {
+		case Active:
+			if r.State != ApprovedPendingPublication || now < r.Proposal.ValidFrom || now < r.ReviewedAt {
+				return Request{}, ErrConflict
+			}
+			if !a.ExecutionReady || a.Actor != r.Reviewer || a.BoundReviewer != r.Reviewer {
+				return Request{}, ErrDenied
+			}
+		case Revoked:
+			if r.State != Active {
+				return Request{}, ErrConflict
+			}
+		case Withdrawn:
+			if r.State != Pending && r.State != ApprovedPendingPublication {
+				return Request{}, ErrConflict
+			}
+		case Rejected, ApprovedPendingPublication:
+			if r.State != Pending {
+				return Request{}, ErrConflict
+			}
+		default:
+			return Request{}, ErrInvalid
 		}
 		decision, err := transition(tx, r, to, a.Actor, now)
 		if err != nil {
@@ -277,7 +323,7 @@ func (s *Store) access(ctx context.Context, id string, version int64, to State) 
 }
 
 // Row locks or a slow event write can outlive the requested window. This
-// guards the decision only. A future publisher and gateway must independently
+// guards the transition only. The publisher and gateway must independently
 // check the deadline even after a successful commit.
 func (s *Store) beforeCommit(tx *gorm.DB, r Request, started int64) (Request, error) {
 	now, err := s.clock(tx)
@@ -298,7 +344,7 @@ func transition(tx *gorm.DB, r record, to State, actor string, now int64) (Reque
 		updates["reviewer"], updates["reviewed_at"] = actor, now
 		r.Reviewer, r.ReviewedAt = actor, now
 	}
-	if to != ApprovedPendingPublication {
+	if to != ApprovedPendingPublication && to != Active {
 		updates["slot"] = nil
 	}
 	result := tx.Model(&record{}).Where("id = ? AND version = ? AND state = ? AND slot IS NOT NULL", r.ID, r.Version, r.State).Updates(updates)
