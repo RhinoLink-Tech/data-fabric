@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Proposed for review. The standalone package implements independent review, activation and lease validation. Gateway integration is a separate change. |
+| Status | Proposed for review. The [opt-in gateway preview](../security/temporary-access.md) integrates independent review, activation and lease validation. Distributed publication and recovery remain open. |
 | Tracking | [#963](https://github.com/RhinoLink-Tech/data-fabric/issues/963) under [#957](https://github.com/RhinoLink-Tech/data-fabric/issues/957), release checks in [#975](https://github.com/RhinoLink-Tech/data-fabric/issues/975) |
 | Prerequisite | [#962](https://github.com/RhinoLink-Tech/data-fabric/issues/962) must establish an independently verifiable row boundary for each supported connector. |
 | Baseline | `0a140514b590e02fbe8be77c0844216663a8a07a` |

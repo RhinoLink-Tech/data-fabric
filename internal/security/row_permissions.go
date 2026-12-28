@@ -163,7 +163,7 @@ func (a *TableAuthorizer) RowGuard(ctx context.Context, ds *model.DataSource, ca
 	if len(p.RowRules) == 0 {
 		return RowGuard{}
 	}
-	data, _ := json.Marshal([]any{ds.ID, ds.Type, ds.UpdatedAt.UTC().Format(time.RFC3339Nano), caller.TenantID, caller.UserID, p.RowRules})
+	data, _ := json.Marshal([]any{ds.ID, ds.Type, ds.UpdatedAt.UTC().Format(time.RFC3339Nano), caller.TenantID, caller.UserID, p.RowRules, leaseID(ctx)})
 	return sha256.Sum256(data)
 }
 
@@ -179,6 +179,9 @@ func (a *TableAuthorizer) PlanRead(ctx context.Context, caller *Caller, ds *mode
 		return query, params, nil
 	}
 	policy := snapshot.Config.DataSources[ds.ID]
+	if policy.Approval != nil {
+		return "", nil, ErrTableAccessDenied
+	}
 	if len(policy.RowRules) == 0 {
 		return query, params, nil
 	}

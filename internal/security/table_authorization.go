@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RhinoLink-Tech/data-fabric/internal/model"
+	"github.com/RhinoLink-Tech/data-fabric/internal/security/approval"
 	"github.com/RhinoLink-Tech/data-fabric/internal/sqlanalysis"
 )
 
@@ -40,6 +41,9 @@ type TableAuthorizationConfig struct {
 }
 
 type DataSourceTablePolicy struct {
+	// A template never grants access by itself. Only a verified, active
+	// lease can project this into a request-local row rule.
+	Approval      *ApprovalPolicy   `mapstructure:"approval" json:"approval,omitempty"`
 	AdminOverride bool              `mapstructure:"admin_override" json:"admin_override,omitempty"`
 	Rules         []TableAccessRule `mapstructure:"rules" json:"rules,omitempty"`
 	// Kept separate so older policy readers cannot turn a filtered grant into an unfiltered one.
@@ -73,6 +77,9 @@ func (c TableAuthorizationConfig) Validate() error {
 	for sourceID, policy := range c.DataSources {
 		if strings.TrimSpace(sourceID) == "" {
 			return fmt.Errorf("table_authorization.data_sources contains an empty data-source ID")
+		}
+		if err := policy.validateApproval(sourceID); err != nil {
+			return err
 		}
 		if err := policy.validateRows(); err != nil {
 			return err
@@ -119,6 +126,7 @@ type pinnedTablePolicy struct {
 }
 
 type TableAuthorizer struct {
+	leases     *approval.Store
 	rowSource  func(context.Context, string) (*model.DataSource, error)
 	current    atomic.Pointer[TableAuthorizationSnapshot]
 	managed    atomic.Bool
@@ -230,7 +238,7 @@ func (a *TableAuthorizer) AuthorizeAnalysis(ctx context.Context, caller *Caller,
 		return err
 	}
 	if len(analysis.Tables) == 0 {
-		if len(snapshot.Config.DataSources[dataSource.ID].RowRules) > 0 {
+		if p := snapshot.Config.DataSources[dataSource.ID]; len(p.RowRules) > 0 || p.Approval != nil {
 			return ErrTableAccessDenied
 		}
 		if len(analysis.Columns) == 0 && !analysis.UnresolvedColumns {

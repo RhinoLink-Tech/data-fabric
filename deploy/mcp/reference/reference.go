@@ -48,6 +48,7 @@ type Options struct {
 	MultiReplica                  bool
 	TrinoIntegration              bool
 	NoPull                        bool
+	AccessApprovals               bool // Enable only for the disposable access-approval checks.
 	// DirectContainerNetworking uses bridge-network addresses instead of
 	// published host ports when a Docker daemon's loopback is unreachable.
 	DirectContainerNetworking bool
@@ -119,6 +120,7 @@ type Environment struct {
 	// disposable PostgreSQL service. The datasource may be withdrawn and
 	// re-registered between evaluation tasks without reapplying its SQL.
 	warehouseFixtureLoaded bool
+	accessApprovals        bool
 }
 
 // StopMetadataDatabase briefly stops the isolated reference stack's metadata
@@ -208,7 +210,7 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 		CACertificatePath: filepath.Join(directory, "ca", "ca.crt"),
 		Sources:           make(map[string]Source), TenantBSources: make(map[string]Source),
 		Identities: make(map[string]Identity), OwnerURLs: make(map[string]string),
-		stack: s, restKey: s.env["JWT_SECRET"],
+		stack: s, restKey: s.env["JWT_SECRET"], accessApprovals: options.AccessApprovals,
 		RunInfo: RunInfo{
 			MetadataBackend: metadataBackend, ServerMode: serverMode,
 			MySQLImage: s.env["DF_REFERENCE_MYSQL_IMAGE"], PostgreSQLImage: s.env["DF_REFERENCE_POSTGRES_IMAGE"],
@@ -525,6 +527,12 @@ func (env *Environment) writePolicy() error {
 		policy.Enabled = false
 	}
 	cfg := map[string]any{"table_authorization": policy}
+	if env.accessApprovals && policy.Enabled {
+		if !env.stack.noPull || env.stack.multiReplica || env.stack.trinoIntegration || env.stack.comparisonMetadata != "" {
+			return fmt.Errorf("approval checks require an isolated cache-only reference project")
+		}
+		cfg["security"] = map[string]any{"enable_access_approvals": true}
+	}
 	if env.replica != nil {
 		cfg["routing"] = map[string]any{
 			"enabled": true, "deployment_id": env.replica.deployment, "owner_slot": "", "policy_revision": "reference-1",

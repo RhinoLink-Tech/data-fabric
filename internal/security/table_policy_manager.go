@@ -135,6 +135,7 @@ func newTablePolicyManager(db *gorm.DB, authorizer *TableAuthorizer, initial Tab
 }
 
 func (m *TablePolicyManager) initialize(ctx context.Context, initial TableAuthorizationConfig) (*TableAuthorizationSnapshot, error) {
+	initial = stampApprovals(initial, nil, 1)
 	configJSON, err := json.Marshal(initial)
 	if err != nil {
 		return nil, fmt.Errorf("encode initial table policy: %w", err)
@@ -362,6 +363,9 @@ func (m *TablePolicyManager) ValidateContext(ctx context.Context, policy TableAu
 	if err := policy.Validate(); err != nil {
 		return fmt.Errorf("%w: %v", ErrTablePolicyInvalid, err)
 	}
+	if err := m.validateApprovalChange(ctx, policy); err != nil {
+		return err
+	}
 	return m.validateRowSources(ctx, policy)
 }
 
@@ -387,6 +391,7 @@ func (m *TablePolicyManager) Publish(ctx context.Context, expectedRevision int64
 		result.Outcome, result.AuditRecorded = "rejected", true
 		return result, err
 	}
+	policy = stampApprovals(policy, current, expectedRevision+1)
 	configJSON, err := json.Marshal(policy)
 	if err != nil {
 		if recordErr := m.recordAttempt(ctx, expectedRevision, 0, publisher, "rejected", "encoding_failed"); recordErr != nil {
@@ -403,7 +408,7 @@ func (m *TablePolicyManager) Publish(ctx context.Context, expectedRevision int64
 			return fmt.Errorf("lock table policy head: %w", err)
 		}
 		result.PreviousRevision = fmt.Sprint(head.Revision)
-		if head.Revision != expectedRevision {
+		if head.Revision != expectedRevision || current == nil || current.Revision != fmt.Sprint(expectedRevision) {
 			publishErr = ErrTablePolicyRevisionConflict
 			return tx.Create(&tablePolicyPublication{
 				ID: uuid.NewString(), ExpectedRevision: expectedRevision, Revision: head.Revision,

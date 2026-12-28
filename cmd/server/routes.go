@@ -139,6 +139,14 @@ func newRouter(deps routerDeps) *gin.Engine {
 		sqlGroup.POST("/validate", jsonRequestLimit, deps.sqlTranslationController.ValidateSQL)
 	}
 
+	if deps.tablePolicyController.AccessEnabled() {
+		access := api.Group("/access-requests", deps.authMiddleware.RequireAuth())
+		access.POST("", jsonRequestLimit, deps.tablePolicyController.AccessRequest)
+		access.GET("", deps.tablePolicyController.AccessCatalog)
+		access.GET("/:id", deps.tablePolicyController.AccessRequest)
+		access.POST("/:id/:action", jsonRequestLimit, deps.tablePolicyController.AccessRequest)
+	}
+
 	// Endpoints gated by the security.enable_auth switch (management API)
 	auth := api.Group("")
 	if deps.cfg.Security.EnableAuth {

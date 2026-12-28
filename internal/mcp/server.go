@@ -790,7 +790,7 @@ func isPrestoFamily(databaseType model.DatabaseType) bool {
 }
 
 // handleListTables handles the list_tables tool call
-func (m *MCPServer) handleListTables(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (m *MCPServer) handleListTables(ctx context.Context, request mcp.CallToolRequest) (out *mcp.CallToolResult, returnErr error) {
 	// Extract parameters from the request
 	datasourceID := mcp.ParseString(request, "datasource_id", "")
 
@@ -802,6 +802,21 @@ func (m *MCPServer) handleListTables(ctx context.Context, request mcp.CallToolRe
 	}
 	if dataSource.Status != model.DataSourceStatusActive {
 		return mcp.NewToolResultError("data source is not active"), nil
+	}
+	ctx, check, err := m.tableAuthorizer.BindAccess(ctx, caller, dataSource)
+	if err != nil {
+		markMCPAuthorizationError(ctx, err)
+		return mcp.NewToolResultError("table metadata is unavailable or access is denied"), nil
+	}
+	if check != nil {
+		defer func() {
+			if out != nil && !out.IsError && returnErr == nil {
+				if denied := check.Confirm(ctx); denied != nil {
+					markMCPAuthorizationError(ctx, denied)
+					out = mcp.NewToolResultError("table metadata is unavailable or access is denied")
+				}
+			}
+		}()
 	}
 	tablePolicyEnabled := m.tableAuthorizer != nil && m.tableAuthorizer.Enabled()
 	csvObjectSource := dataSource.Type == model.DatabaseTypeMinIOCSV || dataSource.Type == model.DatabaseTypeS3CSV || dataSource.Type == model.DatabaseTypeGCSCSV
@@ -950,7 +965,7 @@ func (m *MCPServer) handleListTables(ctx context.Context, request mcp.CallToolRe
 // handleDescribeTable handles the describe_table tool call. It returns the
 // metadata of one table — column names, database types, and nullability —
 // without ever returning table rows or data-source credentials (#184).
-func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToolRequest) (out *mcp.CallToolResult, returnErr error) {
 	datasourceID := mcp.ParseString(request, "datasource_id", "")
 	tableName := mcp.ParseString(request, "table_name", "")
 	requestedSchema := mcp.ParseString(request, "schema", "")
@@ -976,6 +991,21 @@ func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToo
 		return mcp.NewToolResultError(fmt.Sprintf("data source %s is not active", datasourceID)), nil
 	}
 
+	ctx, check, err := m.tableAuthorizer.BindAccess(ctx, caller, dataSource)
+	if err != nil {
+		markMCPAuthorizationError(ctx, err)
+		return mcp.NewToolResultError("table not found or access denied"), nil
+	}
+	if check != nil {
+		defer func() {
+			if out != nil && !out.IsError && returnErr == nil {
+				if denied := check.Confirm(ctx); denied != nil {
+					markMCPAuthorizationError(ctx, denied)
+					out = mcp.NewToolResultError("table not found or access denied")
+				}
+			}
+		}()
+	}
 	var table *metadata.TableSchema
 	tablePolicyEnabled := m.tableAuthorizer != nil && m.tableAuthorizer.Enabled()
 	authorizedTable := sqlanalysis.TableReference{}

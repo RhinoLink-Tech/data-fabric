@@ -39,6 +39,7 @@ func (tc *TablePolicyController) Get(c *gin.Context) {
 		"status":           tc.manager.Status(),
 		"policy":           tc.manager.CurrentSnapshot().Config,
 		"rowFilterSources": security.RowFilterSources(),
+		"accessApprovals":  tc.AccessEnabled(),
 	})
 }
 

@@ -134,6 +134,26 @@ PostgreSQL fixture separately.
 See [gateway row rules](../../docs/security/table-level-authorization.md#gateway-row-rules-for-postgresql-and-mysql)
 for configuration, trust assumptions and the supported SQL subset.
 
+## Temporary approval scenario
+
+Use an isolated, locally built gateway image containing the
+[temporary access preview](../../docs/security/temporary-access.md).
+Reuse the direct container networking setup above on a compatible Docker host.
+
+~~~bash
+go run ./deploy/mcp/reference/cmd/enterprise-row \
+  -image data-fabric-e05:approvals-local -direct-container-networking -check-approvals
+~~~
+
+The scenario removes the initial standing test grants, publishes reviewed
+templates and requests only `id` from the permitted `id` and `amount` columns.
+Both pending and approved requests must be denied until separately activated.
+For revocation and natural expiry, verify eight old cursors are denied in
+each run across both databases, REST and MCP, pagination and streaming.
+Check fresh reads and discovery stop for the affected subject and a second
+subject's grant still works. The runner uses disposable registrations,
+synthetic identities and a shared metadata primary.
+
 ## Limits
 
 The native PostgreSQL scenario assumes fixed, pre-provisioned bindings. Do not switch the
@@ -141,6 +161,6 @@ login of an existing pool or expose its database credentials. Tenant peers
 may see source registrations under existing source-discovery rules. Access
 to the protected table and its metadata is checked separately. The fixture
 does not establish a universal connector policy, production identity mapping,
-automatic approval expiry, export safety, delegated user access, live
+distributed activation, export safety, delegated user access, live
 WorkBuddy behavior or a revocation guarantee for in-flight data. Those
 require independent evidence under [#975](https://github.com/RhinoLink-Tech/data-fabric/issues/975).

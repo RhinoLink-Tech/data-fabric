@@ -223,7 +223,14 @@ func (qs *queryService) ValidateQuery(ctx context.Context, caller *security.Call
 
 	// The same parsed table set is checked for both REST validation and query
 	// execution, so callers cannot validate a table they cannot read.
+	ctx, check, err := qs.tableAuthorizer.BindAccess(ctx, caller, dataSource)
+	if err != nil {
+		return err
+	}
 	_, err = qs.validateAndAuthorizeSQL(ctx, caller, dataSource, sqlToValidate, req.Parameters)
+	if err == nil {
+		return check.Confirm(ctx)
+	}
 	return err
 }
 
@@ -370,7 +377,20 @@ func (qs *queryService) FetchQuery(ctx context.Context, caller *security.Caller,
 
 	// Validate after dialect conversion so valid source-dialect SQL is not rejected
 	// by the validator before it is converted to the target dialect.
-	ctx = qs.tableAuthorizer.PinRequest(ctx)
+	ctx, check, err := qs.tableAuthorizer.BindAccess(ctx, caller, datasource)
+	if err != nil {
+		return nil, err
+	}
+	if check != nil {
+		defer func() {
+			if response != nil && err == nil {
+				if denied := check.Confirm(ctx); denied != nil {
+					qs.sessionManager.Delete(response.QueryID)
+					response, err = nil, denied
+				}
+			}
+		}()
+	}
 	prepared, err := qs.validateAndAuthorizeSQL(ctx, caller, datasource, sqlToExecute, parameters)
 	if err != nil {
 		return nil, fmt.Errorf("SQL validation failed: %w", err)
@@ -504,7 +524,7 @@ func (qs *queryService) FetchQuery(ctx context.Context, caller *security.Caller,
 }
 
 // FetchNextBatch fetches the next batch of data for a query session
-func (qs *queryService) FetchNextBatch(ctx context.Context, caller *security.Caller, queryID, slug, token string, batchSize int) (*model.FetchQueryResponse, error) {
+func (qs *queryService) FetchNextBatch(ctx context.Context, caller *security.Caller, queryID, slug, token string, batchSize int) (out *model.FetchQueryResponse, returnErr error) {
 	ctx, cancel := withQueryTimeout(ctx, defaultQueryTimeoutSeconds)
 	defer cancel()
 
@@ -566,6 +586,21 @@ func (qs *queryService) FetchNextBatch(ctx context.Context, caller *security.Cal
 	if err := requireActiveDataSource(datasource); err != nil {
 		qs.sessionManager.Delete(session.QueryID)
 		return nil, err
+	}
+	ctx, check, err := qs.tableAuthorizer.BindAccess(ctx, caller, datasource)
+	if err != nil {
+		qs.sessionManager.Delete(session.QueryID)
+		return nil, err
+	}
+	if check != nil {
+		defer func() {
+			if out != nil && returnErr == nil {
+				if denied := check.Confirm(ctx); denied != nil {
+					qs.sessionManager.Delete(session.QueryID)
+					out, returnErr = nil, denied
+				}
+			}
+		}()
 	}
 	if err := reauthorizeSavedQuery(ctx, caller, datasource, qs.tableAuthorizer, qs.sqlValidator, session.SQL, session.Tables, session.rowGuard); err != nil {
 		if session.budget.expired(time.Now()) {

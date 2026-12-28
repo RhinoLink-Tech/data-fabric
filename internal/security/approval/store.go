@@ -34,7 +34,7 @@ type event struct {
 
 func (event) TableName() string { return "df_access_review_events" }
 
-// Migrate is explicit. Neither gateway startup nor New migrates a deployment.
+// Migrate is explicit. Only opt-in gateway startup calls it. New never migrates.
 func Migrate(db *gorm.DB) error {
 	if !supported(db) {
 		return ErrUnavailable

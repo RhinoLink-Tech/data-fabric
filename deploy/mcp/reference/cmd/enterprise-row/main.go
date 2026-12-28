@@ -21,6 +21,7 @@ func main() {
 		MySQLImage:      "mysql:8.4.13",
 		PostgreSQLImage: "postgres:17-alpine",
 	}
+	flag.BoolVar(&options.AccessApprovals, "check-approvals", false, "run temporary gateway approval checks instead of the native row fixture")
 	flag.StringVar(&options.Image, "image", "", "required locally cached Data Fabric gateway image")
 	flag.BoolVar(&options.DirectContainerNetworking, "direct-container-networking", false, "connect via the disposable Docker bridge instead of published ports")
 	flag.Parse()
@@ -33,6 +34,9 @@ func main() {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
 	defer cancel()
 	err := reference.Run(ctx, options, func(ctx context.Context, env *reference.Environment) error {
+		if options.AccessApprovals {
+			return acceptance.CheckTemporaryAccess(ctx, env, os.Stdout)
+		}
 		return acceptance.CheckEnterpriseRows(ctx, env, os.Stdout)
 	})
 	if err != nil {
