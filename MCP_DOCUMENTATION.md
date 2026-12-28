@@ -50,7 +50,11 @@ release 模式还要求管理认证、数据库只读会话和审计保持开启
 - fetch_next_batch：使用 execute_sql_query 返回的 query_id、slug 和 token 获取下一批结果。
 - validate_sql_query：对查询请求进行校验；可选 source_dialect。
 - list_tables：按数据源类型查询表名。关闭表策略时，PostgreSQL 使用数据源配置的 schema；未配置时使用 `public`。开启表策略时按已有元数据授权规则过滤。若不同 schema 有同名表，在 describe_table 中显式指定 `schema`。
-- describe_table：返回指定表的列名、数据库类型、可空性、主键和索引（#184）。先用 list_tables 枚举表，再用 describe_table 检查单表结构后再编写 SQL；驱动不支持元数据发现时明确报错，不会猜测表结构。
+- `describe_table` 返回指定表的列名、数据库类型、可空性、主键和索引（#184）。先用 `list_tables` 枚举表，再用 `describe_table` 检查单表结构。驱动不支持元数据发现时会返回错误。
+
+启用表策略后，`describe_table` 的顶层字段 `readable_columns` 给出当前身份既能发现、又有读取权限的列名，按结构中的顺序排列。Agent 应只从中选择任务需要的字段，显式列出列名。若值为 `["order_id"]`，可请求 `SELECT order_id FROM enterprise_e05.orders`。若值为 `[]`，停止读取并提示需要授权。旧服务或未启用表策略的服务可能不返回该字段，缺失不表示已获全表授权。
+
+每次执行与续页仍由服务端鉴权。不要根据可见列推断可见的行、使用管理员令牌重试或复用另一身份的游标。[隔离验收样例](examples/enterprise-row-security/README.md) 演示不同身份查询同一张订单表。
 
 部分元数据发现路径的 `list_tables` 响应还会返回与 `entries` 顺序对应的 `table_identities`，包含表名及可用的 schema、catalog 和类型；返回前会执行授权过滤。同名表可将返回的 schema 传给 `describe_table`。catalog 仅供识别，`describe_table` 不接受 catalog 参数；旧版响应可能没有该字段，缺少 schema 时不要自行猜测。
 - translate_sql：在公开方言列表范围内转换 SQL；方言名忽略大小写和前后空格，`postgresql` 等同 `postgres`，`tsql` 等同 `sqlserver`。数据源类型的内部映射不代表它也是公开转换方言。

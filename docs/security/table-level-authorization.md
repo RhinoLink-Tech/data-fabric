@@ -63,6 +63,21 @@ Table authorization requires the configured SQLGlot AST analyzer. If table autho
 
 `list_tables` filters table identities before serializing its response. `describe_table` checks metadata permission before reading columns, indexes, or keys, then removes columns outside the configured allowlist. Pass the optional `schema` argument when the same table name exists in multiple schemas. An unqualified ambiguous table name is rejected. Column denials and unresolved column-policy denials are written to structured application logs with caller and table context; raw SQL and result values are not logged by this policy check.
 
+### Selecting columns in an Agent
+
+When table authorization is enabled, MCP `describe_table` also returns
+`readable_columns` at the top level. The list follows schema order and
+contains the intersection of visible metadata and the caller's current
+read grants. A read permission alone cannot reveal a hidden name. If the
+caller can inspect a table but cannot read any visible columns, the value
+is `[]`. The field is absent on older servers and when policy is disabled.
+Absence confers no rights.
+
+Select explicit names from this list. Do not infer row scope, wildcard
+access or future permission from a description. The gateway rechecks SQL
+and continuations independently. For a working example with distinct
+PostgreSQL logins see the [isolated order fixture](../../examples/enterprise-row-security/README.md).
+
 ## Versioned policy updates
 
 The first enabled startup seeds revision 1 from `table_authorization` in the shared metadata database. The database head becomes authoritative after that point; YAML is bootstrap configuration and cannot disable or replace an existing managed policy. This uses the metadata database already required by the service and adds no mandatory runtime service. Keep every owner pointed at the same transactional metadata database, not an asynchronously lagging read replica.

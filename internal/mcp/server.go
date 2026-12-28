@@ -184,7 +184,7 @@ func (m *MCPServer) registerTools() {
 	// column names and types before executing).
 	if m.tableDescriber != nil {
 		describeTableTool := mcp.NewTool("describe_table",
-			mcp.WithDescription("Get one table's schema: columns, types, nullability, primary key, and indexes. Use list_tables first; pass schema when table names repeat across schemas."),
+			mcp.WithDescription("Get one table's schema, keys and indexes. Use list_tables first and pass schema for repeated names. When readable_columns is present, select explicit columns only from that list. An empty list means no visible column is granted for reading. Queries are authorized separately."),
 			mcp.WithString("datasource_id", mcp.Required(), mcp.Description("The ID of the data source holding the table")),
 			mcp.WithString("table_name", mcp.Required(), mcp.Description("The name of the table to describe")),
 			mcp.WithString("schema", mcp.Description("Optional schema name when the data source contains tables with the same name in multiple schemas")))
@@ -1020,6 +1020,7 @@ func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToo
 		}
 	}
 
+	var readableColumns []string
 	if tablePolicyEnabled && table != nil {
 		columnNames := make([]string, 0, len(table.Columns))
 		for _, column := range table.Columns {
@@ -1033,7 +1034,25 @@ func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToo
 			}
 			return mcp.NewToolResultError("table not found or access denied"), nil
 		}
+		// Use only metadata-visible names as candidates. A read grant on a
+		// hidden column must never cause that name to be disclosed here.
+		readable, _, readErr := m.tableAuthorizer.FilterColumns(ctx, caller, dataSource, authorizedTable, visibleColumns, security.TablePermissionRead)
+		if readErr != nil && !errors.Is(readErr, security.ErrTableAccessDenied) {
+			markMCPAuthorizationError(ctx, readErr)
+			if errors.Is(readErr, security.ErrTablePolicyUnavailable) {
+				return mcp.NewToolResultError("table policy is stale; retry after replica synchronization"), nil
+			}
+			return mcp.NewToolResultError("table metadata is unavailable or access is denied"), nil
+		}
+		// Metadata-only callers get [] rather than a missing or null hint.
+		readableColumns = []string{}
+		if readErr == nil && len(readable) != 0 {
+			readableColumns = readable
+		}
 		if restricted {
+			// The describer may reuse its result for other subjects.
+			scoped := *table
+			table = &scoped
 			visible := make(map[string]struct{}, len(visibleColumns))
 			for _, name := range visibleColumns {
 				visible[name] = struct{}{}
@@ -1067,6 +1086,9 @@ func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToo
 	response := map[string]interface{}{
 		"datasource_id": datasourceID,
 		"table":         table,
+	}
+	if readableColumns != nil {
+		response["readable_columns"] = readableColumns
 	}
 
 	jsonResp, err := json.Marshal(response)
