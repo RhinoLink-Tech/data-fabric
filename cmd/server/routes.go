@@ -85,6 +85,7 @@ func newRouter(deps routerDeps) *gin.Engine {
 		policy.GET("", deps.tablePolicyController.Get)
 		policy.GET("/publications", deps.tablePolicyController.Publications)
 		policy.GET("/versions/:revision", deps.tablePolicyController.GetRevision)
+		policy.POST("/effective", deps.tablePolicyController.Effective)
 		policy.POST("/validate", deps.tablePolicyController.Validate)
 		policy.POST("/publish", deps.tablePolicyController.Publish)
 	}
@@ -137,6 +138,17 @@ func newRouter(deps routerDeps) *gin.Engine {
 		sqlGroup.POST("/translate", jsonRequestLimit, deps.sqlTranslationController.TranslateSQL)
 		sqlGroup.GET("/dialects", deps.sqlTranslationController.GetSupportedDialects)
 		sqlGroup.POST("/validate", jsonRequestLimit, deps.sqlTranslationController.ValidateSQL)
+	}
+
+	if deps.tablePolicyController.AccessEnabled() {
+		access := api.Group("/access-requests", deps.authMiddleware.RequireAuth())
+		access.POST("", jsonRequestLimit, deps.tablePolicyController.AccessRequest)
+		access.GET("", deps.tablePolicyController.AccessCatalog)
+		access.GET("/:id", deps.tablePolicyController.AccessRequest)
+		if deps.cfg.Audit.Enabled && deps.auditController != nil {
+			access.GET("/:id/audit", deps.auditController.AccessHistory(deps.tablePolicyController))
+		}
+		access.POST("/:id/:action", jsonRequestLimit, deps.tablePolicyController.AccessRequest)
 	}
 
 	// Endpoints gated by the security.enable_auth switch (management API)

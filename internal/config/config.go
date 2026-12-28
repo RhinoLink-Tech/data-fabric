@@ -84,13 +84,14 @@ type DatabaseConfig struct {
 }
 
 type SecurityConfig struct {
-	JWTSecret            string        `mapstructure:"jwt_secret"`
-	JWTExpiration        time.Duration `mapstructure:"jwt_expiration"`
-	LocalJWTRequireRealm bool          `mapstructure:"local_jwt_require_realm"`
-	RateLimitPerMinute   int           `mapstructure:"rate_limit_per_minute"`
-	RateLimitBurst       int           `mapstructure:"rate_limit_burst"`
-	EnableAuth           bool          `mapstructure:"enable_auth"`
-	EnableRateLimit      bool          `mapstructure:"enable_rate_limit"`
+	EnableAccessApprovals bool          `mapstructure:"enable_access_approvals"`
+	JWTSecret             string        `mapstructure:"jwt_secret"`
+	JWTExpiration         time.Duration `mapstructure:"jwt_expiration"`
+	LocalJWTRequireRealm  bool          `mapstructure:"local_jwt_require_realm"`
+	RateLimitPerMinute    int           `mapstructure:"rate_limit_per_minute"`
+	RateLimitBurst        int           `mapstructure:"rate_limit_burst"`
+	EnableAuth            bool          `mapstructure:"enable_auth"`
+	EnableRateLimit       bool          `mapstructure:"enable_rate_limit"`
 	// EnforceReadOnly opens database sessions read-only where the engine
 	// supports it (#20). It cannot be disabled in release mode.
 	EnforceReadOnly bool `mapstructure:"enforce_read_only"`
@@ -182,6 +183,7 @@ func setDefaults() {
 	viper.SetDefault("security.rate_limit_per_minute", 60)
 	viper.SetDefault("security.rate_limit_burst", 10)
 	viper.SetDefault("security.enable_auth", true)
+	viper.SetDefault("security.enable_access_approvals", false)
 	viper.SetDefault("security.enable_rate_limit", true)
 	viper.SetDefault("security.enforce_read_only", true)
 	viper.SetDefault("security.local_jwt_require_realm", false)

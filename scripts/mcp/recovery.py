@@ -723,6 +723,51 @@ def require_free_loopback_port(port: int, label: str) -> None:
         raise RecoveryError(f"{label} port {port} is already in use on loopback; choose another port") from exc
 
 
+# Apply only to the verified dump copied into a new, offline MySQL deployment.
+# Preserve the archive as evidence. The snapshot may predate a withdrawal,
+# rejection, owner change or revocation. Require a new decision after restore.
+CLOSE_RESTORED_ACCESS = b"""
+USE data_fabric;
+SET @df_previous_mode = @@SESSION.sql_mode;
+SET SESSION sql_mode = 'STRICT_ALL_TABLES';
+START TRANSACTION;
+SET @df_restore_time = UNIX_TIMESTAMP();
+INSERT INTO df_access_review_events (request_id, version, tenant, actor, state, `at`)
+SELECT r.id, r.version + 1, e.tenant, '__restore__',
+       IF(r.deadline <= @df_restore_time, 'expired', 'revoked'), @df_restore_time
+FROM df_access_requests r
+LEFT JOIN df_access_review_events e ON e.request_id = r.id AND e.version = 1
+WHERE r.slot IS NOT NULL;
+UPDATE df_access_requests
+SET state = IF(deadline <= @df_restore_time, 'expired', 'revoked'),
+    version = version + 1, slot = NULL
+WHERE slot IS NOT NULL;
+COMMIT;
+SET SESSION sql_mode = @df_previous_mode;
+"""
+
+
+def copy_restore_sql(source, output) -> bool:
+    """Close open approval slots when importing a managed mysqldump."""
+    # The backup command uses mysqldump with its default quoted CREATE TABLE
+    # headers. Scan bounded chunks even for very long extended INSERT lines.
+    tables = {b"df_access_requests", b"df_access_review_events"}
+    found = set()
+    prefix = b""
+    while chunk := source.read(1 << 20):
+        data = prefix + chunk
+        for match in re.finditer(rb"(?im)^CREATE TABLE (?:IF NOT EXISTS )?`?(df_access_requests|df_access_review_events)`?\s*\(", data):
+            found.add(match.group(1).lower())
+        prefix = data[-128:]
+    if found and found != tables:
+        raise RecoveryError("incomplete access review schema in backup")
+    source.seek(0)
+    shutil.copyfileobj(source, output, length=1024 * 1024)
+    if found:
+        output.write(CLOSE_RESTORED_ACCESS)
+    return bool(found)
+
+
 def restore(args: argparse.Namespace) -> int:
     archive = reject_symlink_components(args.archive)
     identity = reject_symlink_components(args.identity_file)
@@ -800,7 +845,7 @@ def restore(args: argparse.Namespace) -> int:
             dump_path = recovery_dir / "metadata.sql"
             fd = os.open(dump_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             with (payload / "metadata.sql").open("rb") as source, os.fdopen(fd, "wb") as output:
-                shutil.copyfileobj(source, output, length=1024 * 1024)
+                close_access = copy_restore_sql(source, output)
             os.chmod(env_path, 0o600)
         except Exception:
             # Remove only what this invocation created; a competing .env is never ours to delete.
@@ -808,6 +853,9 @@ def restore(args: argparse.Namespace) -> int:
                 env_path.unlink(missing_ok=True)
             shutil.rmtree(recovery_dir, ignore_errors=True)
             raise
+        if close_access:
+            print("Import closes all pending and active temporary grants in the restored copy. Require fresh approval.")
+            print("If import fails, keep the new deployment offline. Never continue with a partial import.")
         print(f"Restore payload prepared in {target}; no container was started and no database was overwritten.")
         print(f"Use unique Compose project {args.project_name}; loopback API/MCP ports {args.api_port}/{args.mcp_port}.")
         print(f"The archive records candidate source {manifest['source_revision']} and image {manifest['app_image_reference']} ({manifest['app_image_id']}).")

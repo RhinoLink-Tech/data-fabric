@@ -184,7 +184,7 @@ func (m *MCPServer) registerTools() {
 	// column names and types before executing).
 	if m.tableDescriber != nil {
 		describeTableTool := mcp.NewTool("describe_table",
-			mcp.WithDescription("Get one table's schema: columns, types, nullability, primary key, and indexes. Use list_tables first; pass schema when table names repeat across schemas."),
+			mcp.WithDescription("Get one table's schema, keys and indexes. Use list_tables first and pass schema for repeated names. When readable_columns is present, select explicit columns only from that list. An empty list means no visible column is granted for reading. If row_filter_enforced is true, the gateway adds filters. Select explicit columns from one table or COUNT(column), with optional bound equality predicates and one sort column. Use batch_size for paging, omit SQL LIMIT. Queries are authorized separately."),
 			mcp.WithString("datasource_id", mcp.Required(), mcp.Description("The ID of the data source holding the table")),
 			mcp.WithString("table_name", mcp.Required(), mcp.Description("The name of the table to describe")),
 			mcp.WithString("schema", mcp.Description("Optional schema name when the data source contains tables with the same name in multiple schemas")))
@@ -264,7 +264,7 @@ func (m *MCPServer) addTool(name string, tool mcp.Tool, handler server.ToolHandl
 			return handler(ctx, request)
 		}
 		started := time.Now()
-		ctx = auditlog.WithCapture(ctx)
+		ctx = auditlog.WithCapture(security.WithAccessCapture(ctx))
 		if correlation, _ := ctx.Value(auditCorrelationIDKey{}).(string); correlation == "" {
 			ctx = context.WithValue(ctx, auditCorrelationIDKey{}, uuid.NewString())
 		}
@@ -309,8 +309,12 @@ func (m *MCPServer) addTool(name string, tool mcp.Tool, handler server.ToolHandl
 			}
 		}
 		correlation, _ := ctx.Value(auditCorrelationIDKey{}).(string)
+		binding := security.AccessBinding(ctx)
+		if binding.SourceID != "" {
+			datasourceID = binding.SourceID
+		}
 		event := auditlog.Event{
-			CorrelationID: correlation, ActorID: caller.UserID, TenantID: caller.TenantID,
+			AccessRequestID: binding.RequestID, CorrelationID: correlation, ActorID: caller.UserID, TenantID: caller.TenantID,
 			Transport: transport, Operation: "tools/call " + name, DataSourceID: datasourceID,
 			Tables: tables, QueryFingerprint: fingerprint,
 			PolicyRevision: security.PolicyRevisionFromContext(ctx), Decision: decision, ReasonCode: reason,
@@ -790,7 +794,7 @@ func isPrestoFamily(databaseType model.DatabaseType) bool {
 }
 
 // handleListTables handles the list_tables tool call
-func (m *MCPServer) handleListTables(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (m *MCPServer) handleListTables(ctx context.Context, request mcp.CallToolRequest) (out *mcp.CallToolResult, returnErr error) {
 	// Extract parameters from the request
 	datasourceID := mcp.ParseString(request, "datasource_id", "")
 
@@ -802,6 +806,21 @@ func (m *MCPServer) handleListTables(ctx context.Context, request mcp.CallToolRe
 	}
 	if dataSource.Status != model.DataSourceStatusActive {
 		return mcp.NewToolResultError("data source is not active"), nil
+	}
+	ctx, check, err := m.tableAuthorizer.BindAccess(ctx, caller, dataSource)
+	if err != nil {
+		markMCPAuthorizationError(ctx, err)
+		return mcp.NewToolResultError("table metadata is unavailable or access is denied"), nil
+	}
+	if check != nil {
+		defer func() {
+			if out != nil && !out.IsError && returnErr == nil {
+				if denied := check.Confirm(ctx); denied != nil {
+					markMCPAuthorizationError(ctx, denied)
+					out = mcp.NewToolResultError("table metadata is unavailable or access is denied")
+				}
+			}
+		}()
 	}
 	tablePolicyEnabled := m.tableAuthorizer != nil && m.tableAuthorizer.Enabled()
 	csvObjectSource := dataSource.Type == model.DatabaseTypeMinIOCSV || dataSource.Type == model.DatabaseTypeS3CSV || dataSource.Type == model.DatabaseTypeGCSCSV
@@ -950,7 +969,7 @@ func (m *MCPServer) handleListTables(ctx context.Context, request mcp.CallToolRe
 // handleDescribeTable handles the describe_table tool call. It returns the
 // metadata of one table — column names, database types, and nullability —
 // without ever returning table rows or data-source credentials (#184).
-func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToolRequest) (out *mcp.CallToolResult, returnErr error) {
 	datasourceID := mcp.ParseString(request, "datasource_id", "")
 	tableName := mcp.ParseString(request, "table_name", "")
 	requestedSchema := mcp.ParseString(request, "schema", "")
@@ -976,6 +995,21 @@ func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToo
 		return mcp.NewToolResultError(fmt.Sprintf("data source %s is not active", datasourceID)), nil
 	}
 
+	ctx, check, err := m.tableAuthorizer.BindAccess(ctx, caller, dataSource)
+	if err != nil {
+		markMCPAuthorizationError(ctx, err)
+		return mcp.NewToolResultError("table not found or access denied"), nil
+	}
+	if check != nil {
+		defer func() {
+			if out != nil && !out.IsError && returnErr == nil {
+				if denied := check.Confirm(ctx); denied != nil {
+					markMCPAuthorizationError(ctx, denied)
+					out = mcp.NewToolResultError("table not found or access denied")
+				}
+			}
+		}()
+	}
 	var table *metadata.TableSchema
 	tablePolicyEnabled := m.tableAuthorizer != nil && m.tableAuthorizer.Enabled()
 	authorizedTable := sqlanalysis.TableReference{}
@@ -1020,6 +1054,7 @@ func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToo
 		}
 	}
 
+	var readableColumns []string
 	if tablePolicyEnabled && table != nil {
 		columnNames := make([]string, 0, len(table.Columns))
 		for _, column := range table.Columns {
@@ -1033,7 +1068,25 @@ func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToo
 			}
 			return mcp.NewToolResultError("table not found or access denied"), nil
 		}
+		// Use only metadata-visible names as candidates. A read grant on a
+		// hidden column must never cause that name to be disclosed here.
+		readable, _, readErr := m.tableAuthorizer.FilterColumns(ctx, caller, dataSource, authorizedTable, visibleColumns, security.TablePermissionRead)
+		if readErr != nil && !errors.Is(readErr, security.ErrTableAccessDenied) {
+			markMCPAuthorizationError(ctx, readErr)
+			if errors.Is(readErr, security.ErrTablePolicyUnavailable) {
+				return mcp.NewToolResultError("table policy is stale; retry after replica synchronization"), nil
+			}
+			return mcp.NewToolResultError("table metadata is unavailable or access is denied"), nil
+		}
+		// Metadata-only callers get [] rather than a missing or null hint.
+		readableColumns = []string{}
+		if readErr == nil && len(readable) != 0 {
+			readableColumns = readable
+		}
 		if restricted {
+			// The describer may reuse its result for other subjects.
+			scoped := *table
+			table = &scoped
 			visible := make(map[string]struct{}, len(visibleColumns))
 			for _, name := range visibleColumns {
 				visible[name] = struct{}{}
@@ -1067,6 +1120,12 @@ func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToo
 	response := map[string]interface{}{
 		"datasource_id": datasourceID,
 		"table":         table,
+	}
+	if readableColumns != nil {
+		response["readable_columns"] = readableColumns
+		if len(readableColumns) > 0 && m.tableAuthorizer.HasRowRules(ctx, datasourceID) {
+			response["row_filter_enforced"] = true
+		}
 	}
 
 	jsonResp, err := json.Marshal(response)

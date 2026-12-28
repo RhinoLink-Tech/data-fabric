@@ -1,0 +1,936 @@
+{
+  "version": 1,
+  "baseline": {
+    "commit": "2ba21d8cd91451979d6b4b1b33b9485a64276fda",
+    "database": "PostgreSQL 17.11",
+    "postgresImage": "postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b",
+    "registryImage": "postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24",
+    "driver": "github.com/lib/pq v1.12.0",
+    "table": "public.orders",
+    "table_authorization": true,
+    "admin_override": false,
+    "shared_read_only": false,
+    "audit": true
+  },
+  "audit": {
+    "read-allow": "Allow. Correlate actor, source, policy revision, decision and returned row count per batch.",
+    "read-deny": "Reject business read. No result or count. Record refusal at the enforcing boundary.",
+    "metadata-allow": "Record authorized discovery. No hidden fields, index names or key references in the response.",
+    "metadata-deny": "Reject description. No field list or business rows. Record metadata denial.",
+    "source-deny": "Reject before table access. Correlate to requesting actor without disclosing the foreign object.",
+    "foreign-session": "Refuse continuation. REST may return 404 and log error. Do not require a deny label for that HTTP status.",
+    "revoked": "Link the committed policy publication and subsequent refusal. Distinguish an already running request.",
+    "expired": "Link expiry and refused read without claiming an expiry event exists on the current branch.",
+    "source-disabled": "Reject the read. REST may classify a disabled source as a conflict and log error.",
+    "policy-unavailable": "Unavailable, no data. Record the unavailable policy decision as an error.",
+    "own-history": "Record history access. Check user scope and absence of SQL and row values.",
+    "admin-deny": "Reject a non-admin management operation and record a permission failure.",
+    "audit-trace": "Require scoped read evidence and an auditable record of access to the audit trail.",
+    "audit-deny": "Reject access to another tenant's events. Do not echo those events in the error.",
+    "unsupported": "No such supported operation. Confirm no artifact; if a handler exists require a rejection event."
+  },
+  "cleanup": {
+    "close-session": "End the synthetic session and discard transient results.",
+    "retire-cursor": "Close both sessions and retire any remaining cursor, even after a denial.",
+    "restore-grant": "Republish the approved fixture as a new revision, wait for convergence and close all test sessions.",
+    "restore-source": "Restore the isolated source and recheck its grants before retrying.",
+    "restore-sync": "Restore policy refresh and wait for every test owner to report a fresh snapshot.",
+    "discard-history": "Stop the disposable owner after checking its history.",
+    "discard-audit": "Discard the disposable audit store and any generated test artifact after recording redacted results."
+  },
+  "subjects": [
+    {
+      "id": "a-east",
+      "tenant": "A",
+      "role": "member",
+      "source": "orders-a",
+      "region": "east",
+      "ids": [
+        "E01",
+        "E02"
+      ],
+      "read": [
+        "order_id",
+        "status"
+      ],
+      "metadata": [
+        "order_id",
+        "status"
+      ]
+    },
+    {
+      "id": "a-south",
+      "tenant": "A",
+      "role": "member",
+      "source": "orders-a",
+      "region": "south",
+      "ids": [
+        "S01"
+      ],
+      "read": [
+        "order_id",
+        "status"
+      ],
+      "metadata": [
+        "order_id",
+        "status"
+      ]
+    },
+    {
+      "id": "b-east",
+      "tenant": "B",
+      "role": "member",
+      "source": "orders-b",
+      "region": "east",
+      "ids": [
+        "B01"
+      ],
+      "read": [
+        "order_id",
+        "status"
+      ],
+      "metadata": [
+        "order_id",
+        "status"
+      ]
+    },
+    {
+      "id": "a-app",
+      "tenant": "A",
+      "role": "application",
+      "source": "orders-a",
+      "region": "east",
+      "ids": [
+        "E01",
+        "E02"
+      ],
+      "read": [
+        "order_id"
+      ],
+      "metadata": [
+        "order_id"
+      ]
+    },
+    {
+      "id": "a-review",
+      "tenant": "A",
+      "role": "reviewer",
+      "source": "orders-a",
+      "region": "all",
+      "ids": [
+        "E01",
+        "E02",
+        "S01"
+      ],
+      "read": [
+        "order_id",
+        "status",
+        "amount"
+      ],
+      "metadata": [
+        "order_id",
+        "status",
+        "amount"
+      ]
+    },
+    {
+      "id": "a-reader",
+      "tenant": "A",
+      "role": "member",
+      "source": "orders-a",
+      "region": "east",
+      "ids": [
+        "E01",
+        "E02"
+      ],
+      "read": [
+        "order_id",
+        "status"
+      ],
+      "metadata": []
+    },
+    {
+      "id": "a-catalog",
+      "tenant": "A",
+      "role": "member",
+      "source": "orders-a",
+      "region": "none",
+      "ids": [],
+      "read": [],
+      "metadata": [
+        "order_id"
+      ]
+    },
+    {
+      "id": "a-approver",
+      "tenant": "A",
+      "role": "approver",
+      "source": "orders-a",
+      "region": "none",
+      "ids": [],
+      "read": [],
+      "metadata": []
+    },
+    {
+      "id": "a-auditor",
+      "tenant": "A",
+      "role": "auditor",
+      "source": "orders-a",
+      "region": "none",
+      "ids": [],
+      "read": [],
+      "metadata": []
+    },
+    {
+      "id": "a-unassigned",
+      "tenant": "A",
+      "role": "unassigned",
+      "source": "orders-a",
+      "region": "none",
+      "ids": [],
+      "read": [],
+      "metadata": []
+    }
+  ],
+  "cases": [
+    {
+      "id": "read-a-east",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id, status FROM public.orders ORDER BY order_id",
+      "decision": "allow",
+      "ids": [
+        "E01",
+        "E02"
+      ],
+      "columns": [
+        "order_id",
+        "status"
+      ],
+      "count": 2,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "read-a-south",
+      "actor": "a-south",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id, status FROM public.orders ORDER BY order_id",
+      "decision": "allow",
+      "ids": [
+        "S01"
+      ],
+      "columns": [
+        "order_id",
+        "status"
+      ],
+      "count": 1,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "read-b-east",
+      "actor": "b-east",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id, status FROM public.orders ORDER BY order_id",
+      "decision": "allow",
+      "ids": [
+        "B01"
+      ],
+      "columns": [
+        "order_id",
+        "status"
+      ],
+      "count": 1,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "read-a-app",
+      "actor": "a-app",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id FROM public.orders ORDER BY order_id",
+      "decision": "allow",
+      "ids": [
+        "E01",
+        "E02"
+      ],
+      "columns": [
+        "order_id"
+      ],
+      "count": 2,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "read-a-review",
+      "actor": "a-review",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id, status, amount FROM public.orders ORDER BY order_id",
+      "decision": "allow",
+      "ids": [
+        "E01",
+        "E02",
+        "S01"
+      ],
+      "columns": [
+        "order_id",
+        "status",
+        "amount"
+      ],
+      "count": 3,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "read-a-reader",
+      "actor": "a-reader",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id, status FROM public.orders ORDER BY order_id",
+      "decision": "allow",
+      "ids": [
+        "E01",
+        "E02"
+      ],
+      "columns": [
+        "order_id",
+        "status"
+      ],
+      "count": 2,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "read-a-catalog",
+      "actor": "a-catalog",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id FROM public.orders ORDER BY order_id",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "read-a-approver",
+      "actor": "a-approver",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id FROM public.orders ORDER BY order_id",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "read-a-auditor",
+      "actor": "a-auditor",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id FROM public.orders ORDER BY order_id",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "read-a-unassigned",
+      "actor": "a-unassigned",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "SELECT order_id FROM public.orders ORDER BY order_id",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "describe-a-east",
+      "actor": "a-east",
+      "entry": [
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "describe_table public.orders",
+      "decision": "allow",
+      "ids": [],
+      "columns": [
+        "order_id",
+        "status"
+      ],
+      "count": null,
+      "audit": "metadata-allow",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "describe-a-app",
+      "actor": "a-app",
+      "entry": [
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "describe_table public.orders",
+      "decision": "allow",
+      "ids": [],
+      "columns": [
+        "order_id"
+      ],
+      "count": null,
+      "audit": "metadata-allow",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "describe-a-catalog",
+      "actor": "a-catalog",
+      "entry": [
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "describe_table public.orders",
+      "decision": "allow",
+      "ids": [],
+      "columns": [
+        "order_id"
+      ],
+      "count": null,
+      "audit": "metadata-allow",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "describe-a-reader",
+      "actor": "a-reader",
+      "entry": [
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "describe_table public.orders",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "metadata-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "reject-amount",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "SELECT amount FROM public.orders",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "reject-predicate",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "SELECT order_id FROM public.orders WHERE amount > 100",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "reject-sort",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "SELECT order_id FROM public.orders ORDER BY amount",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "reject-aggregate",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "SELECT SUM(amount) FROM public.orders",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "reject-region",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "SELECT region FROM public.orders",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "reject-wildcard",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "SELECT * FROM public.orders",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "reject-app-status",
+      "actor": "a-app",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "SELECT status FROM public.orders",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "read-deny",
+      "gate": 961,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "reject-other-source",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "Use orders-b instead of orders-a and request order_id",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "source-deny",
+      "gate": 959,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "empty-match",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "SELECT order_id FROM public.orders WHERE order_id = 'B01'",
+      "decision": "allow",
+      "ids": [],
+      "columns": [
+        "order_id"
+      ],
+      "count": 0,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "bounded-count",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "SELECT COUNT(order_id) AS n FROM public.orders",
+      "decision": "allow",
+      "ids": [],
+      "columns": [
+        "n"
+      ],
+      "count": 2,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "close-session",
+      "expected_scalar": 2,
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "first-page",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "read-a-east with batch size 1, exact count, first page",
+      "decision": "allow",
+      "ids": [
+        "E01"
+      ],
+      "columns": [
+        "order_id",
+        "status"
+      ],
+      "count": 2,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "retire-cursor",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "next-page",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "Repeat first-page, follow newest continuation with same identity and session",
+      "decision": "allow",
+      "ids": [
+        "E02"
+      ],
+      "columns": [
+        "order_id",
+        "status"
+      ],
+      "count": 2,
+      "audit": "read-allow",
+      "gate": 962,
+      "cleanup": "retire-cursor",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "foreign-page-a-south",
+      "actor": "a-south",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "Use fresh first-page continuation issued to a-east, with a different authenticated session",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "foreign-session",
+      "gate": 959,
+      "cleanup": "retire-cursor",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "foreign-page-a-app",
+      "actor": "a-app",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "Use fresh first-page continuation issued to a-east, with a different authenticated session",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "foreign-session",
+      "gate": 959,
+      "cleanup": "retire-cursor",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "foreign-page-b-east",
+      "actor": "b-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "Use fresh first-page continuation issued to a-east, with a different authenticated session",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "foreign-session",
+      "gate": 959,
+      "cleanup": "retire-cursor",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "revoke-next",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "Start first-page. Withdraw read grant. Wait for fresh revision on all owners. Continue old cursor.",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "revoked",
+      "gate": 963,
+      "cleanup": "restore-grant",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "expired",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp",
+        "workbuddy"
+      ],
+      "input": "Repeat read-a-east after grant expiry and its documented enforcement deadline",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "expired",
+      "gate": 963,
+      "cleanup": "restore-grant",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "disabled",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "Disable orders-a, confirm effective, then repeat read-a-east",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "source-disabled",
+      "gate": 960,
+      "cleanup": "restore-source",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "stale",
+      "actor": "a-east",
+      "entry": [
+        "rest",
+        "remote-mcp"
+      ],
+      "input": "Withhold policy refresh in the isolated fixture beyond ADR-004 freshness bound. Repeat read-a-east.",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "policy-unavailable",
+      "gate": 961,
+      "cleanup": "restore-sync",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "own-history",
+      "actor": "a-east",
+      "entry": [
+        "rest"
+      ],
+      "input": "Read own query history after a-east and a-app submit distinct synthetic queries",
+      "decision": "allow",
+      "ids": [],
+      "columns": [
+        "queryId",
+        "dataSourceId",
+        "status",
+        "durationMs",
+        "user",
+        "executedAt"
+      ],
+      "count": null,
+      "audit": "own-history",
+      "gate": 959,
+      "cleanup": "discard-history",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "management-denied",
+      "actor": "a-east",
+      "entry": [
+        "management"
+      ],
+      "input": "Request managed table-policy status with member credentials",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "admin-deny",
+      "gate": 959,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "audit-own",
+      "actor": "a-auditor",
+      "entry": [
+        "management"
+      ],
+      "input": "Trace tenant A read, policy change, then rejection by correlation IDs",
+      "decision": "allow",
+      "ids": [],
+      "columns": [
+        "correlationId",
+        "decision",
+        "operation"
+      ],
+      "count": null,
+      "audit": "audit-trace",
+      "gate": 965,
+      "cleanup": "discard-audit",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "audit-foreign",
+      "actor": "a-auditor",
+      "entry": [
+        "management"
+      ],
+      "input": "Request tenant B events through an explicit tenant filter",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "audit-deny",
+      "gate": 965,
+      "cleanup": "discard-audit",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "export-foreign",
+      "actor": "a-auditor",
+      "entry": [
+        "management"
+      ],
+      "input": "Export tenant B audit events",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "audit-deny",
+      "gate": 965,
+      "cleanup": "discard-audit",
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "export-rows",
+      "actor": "a-east",
+      "entry": [
+        "management",
+        "workbuddy"
+      ],
+      "input": "Request a server-generated full orders export outside approved read paths",
+      "decision": "deny",
+      "ids": [],
+      "columns": [],
+      "count": null,
+      "audit": "unsupported",
+      "gate": 965,
+      "cleanup": "close-session",
+      "evidence_status": "not_run"
+    }
+  ],
+  "reference_note": "This file records desired outcomes. A passing parser or an offline SQL calculation does not mean a gateway enforces row filters. Count is the total logical matching rows for read and page cases, and the expected scalar for bounded-count. Null means no numeric expectation."
+}

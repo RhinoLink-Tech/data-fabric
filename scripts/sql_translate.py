@@ -46,6 +46,78 @@ def translate_sql(sql, source_dialect, target_dialect):
         return "ERROR: SQL translation runtime failed"
 
 
+def _row_select(root, dialect):
+    """Return a lossless plan for a narrow, single-table SELECT or None."""
+    def simple(node, kind, *keys):
+        return isinstance(node, kind) and all(
+            key in keys or value is None or value is False or value == []
+            for key, value in node.args.items()
+        )
+
+    def column(node):
+        if simple(node, exp.Column, "this") and isinstance(node.this, exp.Identifier):
+            return node.name
+        return None
+
+    if dialect not in ("postgres", "mysql") or not simple(root, exp.Select, "expressions", "from_", "where", "order"):
+        return None
+    source = root.args.get("from_")
+    if not simple(source, exp.From, "this") or not simple(source.this, exp.Table, "db", "this"):
+        return None
+    if not isinstance(source.this.this, exp.Identifier):
+        return None
+    if source.this.args.get("db") is not None and not isinstance(source.this.args["db"], exp.Identifier):
+        return None
+
+    plan = {"columns": [], "equals": []}
+    for item in root.expressions:
+        if len(root.expressions) == 1:
+            if simple(item, exp.Alias, "this", "alias") and isinstance(item.args.get("alias"), exp.Identifier):
+                plan["alias"] = item.alias
+                item = item.this
+            if simple(item, exp.Count, "this", "big_int"):
+                plan["count"] = True
+                item = item.this
+        name = column(item)
+        if not name:
+            return None
+        plan["columns"].append(name)
+    where = root.args.get("where")
+    if where is not None:
+        if not simple(where, exp.Where, "this"):
+            return None
+        # Accept only positional equalities, in binding order. Do not copy
+        # literals, expressions, functions or SQL fragments into a query.
+        pending = [where.this]
+        while pending:
+            term = pending.pop()
+            if simple(term, exp.And, "this", "expression"):
+                pending.extend([term.expression, term.this])
+                continue
+            if not simple(term, exp.EQ, "this", "expression") or not column(term.this):
+                return None
+            param = term.expression
+            if dialect == "mysql":
+                if not simple(param, exp.Placeholder):
+                    return None
+            elif not (simple(param, exp.Parameter, "this") and isinstance(param.this, exp.Literal)
+                      and param.this.is_int and param.this.this == str(1 + len(plan["equals"]))):
+                return None
+            plan["equals"].append(column(term.this))
+    order = root.args.get("order")
+    if order is not None:
+        if not simple(order, exp.Order, "expressions") or len(order.expressions) != 1 or plan.get("count"):
+            return None
+        key = order.expressions[0]
+        if not simple(key, exp.Ordered, "this", "desc", "nulls_first") or not column(key.this):
+            return None
+        desc = bool(key.args.get("desc"))
+        if key.args.get("nulls_first") != (desc if dialect == "postgres" else not desc):
+            return None
+        plan.update(order=column(key.this), desc=desc)
+    return plan if plan["columns"] else None
+
+
 def analyze_sql(sql, dialect):
     """Return security facts from the parsed AST without returning SQL text."""
     try:
@@ -174,6 +246,10 @@ def analyze_sql(sql, dialect):
             for catalog, schema, table, unqualified, column in sorted(columns)
         ]
         result["unresolved_columns"] = unresolved_columns
+        if not unresolved_tables and not unresolved_columns and len(tables) == 1:
+            plan = _row_select(root, map_dialect(dialect))
+            if plan is not None:
+                result["row_select"] = plan
         return result
     except Exception as e:
         return {"error": f"ERROR: {str(e)}"}

@@ -144,6 +144,9 @@ func TestDescribeTableReturnsSchemaForOwner(t *testing.T) {
 	if payload.DataSourceID != "ds-1" || payload.Table.Name != "orders" || payload.Table.Schema != "public" {
 		t.Fatalf("identity = %s/%s/%s, want ds-1/orders/public", payload.DataSourceID, payload.Table.Name, payload.Table.Schema)
 	}
+	if strings.Contains(describeTableText(t, result), "readable_columns") {
+		t.Fatal("disabled table authorization must not advertise a read projection")
+	}
 	if len(payload.Table.Columns) != 2 || payload.Table.Columns[1].Nullable != true {
 		t.Fatalf("columns = %+v, want two columns with the second nullable", payload.Table.Columns)
 	}

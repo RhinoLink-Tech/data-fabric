@@ -2,7 +2,7 @@
 
 中文指南：[数据源管理界面与首次任务](data-source-management-ui-zh.md)。
 
-Data Fabric serves a self-hosted management page at /ui/. The page is embedded in the server binary and calls the existing same-origin management APIs. It supports listing, creating, editing, testing, activating, deactivating, and deleting data sources.
+Data Fabric serves a self-hosted management page at /ui/. The page is embedded in the server binary and calls the existing same-origin management APIs for data sources and table/column policies.
 
 ## Access and authentication
 
@@ -19,6 +19,47 @@ For production, keep security.enable_auth set to true, serve the page through HT
 5. Use the row actions to edit, activate or deactivate, and delete a source. Deletion requires a browser confirmation.
 
 The form is intentionally generic. Some connectors require connector-specific configuration that must be provided through Additional properties; the UI does not expose schema browsing or query editing.
+
+## Configure table, column and row policies
+
+Select the permissions tab, enter an administrator Bearer JWT, and load the current policy. The Permissions action in a source row opens the same view filtered to that source. Policy management always requires an administrator. If the endpoint is unavailable, confirm that the deployment has enabled [managed table/column authorization](security/table-level-authorization.md). The page does not perform initial policy bootstrap.
+
+1. Choose a data-source ID and enter a user ID, tenant ID, or both. Both values must match when supplied. A tenant-only rule applies to matching identities in that tenant.
+2. Add read scopes and metadata scopes separately. Each scope specifies a catalog, schema, table, and column access. An empty catalog or schema matches only an omitted component. An explicit wildcard matches all. Choose specific columns, all columns, or no columns.
+3. Save changes to a draft, validate and preview the full existing and proposed policies, then publish. Publication replaces the complete policy. Column grants from all matching rules are combined. The page preserves existing administrator-override settings and does not edit them.
+4. On a revision conflict, the page retains the draft and stops publication. Copy any needed draft content, reload the latest policy, and review the changes again. After publication the page reports the current node's version. In multi-node deployments, verify each owner using the [policy synchronization guidance](security/table-level-authorization.md#versioned-policy-updates).
+
+### Apply different row limits to two Agents on the same source
+
+The row section appears when the gateway advertises row filtering. PostgreSQL and MySQL support this preview. On a test source, specify both tenant and user, one schema and table, and explicit columns. Give each Agent read access to `sales.orders.id` and add metadata access for discovery if needed. Add an equality on `region` with fixed value `east` for one Agent and `south` for the other. Identity options bind the authenticated tenant ID or user ID. All conditions must match. Filter columns may remain hidden. Fixed values are visible in policy history. Keep secrets out of policies.
+
+Use one rule per tenant, user and table. A source cannot combine row rules with ordinary grants or administrator override. Migrate existing grants together in a reviewed draft or pilot on a separate source. Validate and publish, then run `SELECT id FROM sales.orders ORDER BY id` as both users. Check IDs, counts and continuations. After a filter change reaches every node, check the old cursors are rejected.
+
+The preview supports single-table projections, a single `COUNT(column)`, bound equality predicates and single-column sorting. Use the request batch size for paging. Joins, subqueries, wildcards and SQL LIMIT are rejected on these sources.
+
+Source and database privileges remain separate. Department administration is outside this page. Publication history covers policy changes. Access events remain in the existing audit interface. Changing the token or refreshing the page clears in-memory policies and drafts.
+
+## Request temporary access for a member or an agent (preview)
+
+Use a compatible gateway with authentication, read-only enforcement, managed table policies and `security.enable_access_approvals` enabled on each node. Approvals default to off. Start with a dedicated PostgreSQL or MySQL test source. Remove any existing direct grants and administrator overrides first and verify that all nodes have synchronized.
+
+1. As an administrator, configure the tenant, beneficiary, table, allowed columns and row filters. Select the approval checkbox and specify a scope name, subject version, duration limit and independent reviewer. Members request their own access. Assign a separate sponsor to request access for an application. Validate and publish the template.
+2. As the assigned `access_requester`, open **访问申请**. Select only the columns needed, for example the order ID from a template allowing ID and amount. Enter the purpose and duration. The UI starts the clock on submission, including time spent awaiting review.
+3. As the assigned `access_reviewer`, check the beneficiary, columns, row scope and time window. Choose **批准申请** to approve. Reads remain blocked until the same reviewer chooses **确认生效**. Self-review and approval by administrator role alone are unavailable.
+4. Query with the beneficiary's own credentials. The requester can withdraw before activation. Either party can revoke active access. After expiry or revocation, verify fresh reads, continuations and schema discovery. Previously delivered results cannot be recalled.
+
+Each tenant and beneficiary can have one binding per source. Changing the source's templates invalidates its existing temporary grants. Removing the last binding keeps the source closed with an empty approval scope. The page shows assigned templates and the current request. Review full event history separately.
+
+## Check a published permission
+
+Open **核对权限** next to an existing rule after loading the published policy.
+Enter a member or application ID in your tenant, the schema and the table.
+The gateway reads the live schema and shows effective read and discovery
+columns separately, matched rules, row restrictions and any temporary request
+ID and deadline. It evaluates the ordinary principal without administrator
+override. Publish or discard drafts before checking. See [effective access
+and audit history](security/temporary-access.md#check-effective-access-and-trace-an-approval)
+for API coverage and limits.
 
 ## Complete the first authorized query
 
@@ -53,7 +94,7 @@ Management REST error bodies include a top-level correlationId, and HTTP request
 
 Never share authorization headers, tokens, source configuration, or raw query results in an issue. Query cursors belong to one process and are lost when that process restarts.
 
-This page manages data sources only. Schema discovery, query execution, tenant isolation, and result continuation use the existing MCP tools and authorization contracts; the UI does not add a schema or query API.
+The page uses existing APIs to manage data sources and table/column policies. Schema discovery, query execution, tenant isolation, and result continuation use the existing MCP tools and authorization contracts; the UI does not add a schema or query API.
 
 ## Pilot status
 

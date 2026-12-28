@@ -46,7 +46,7 @@ func TestValidateAndAuthorizeSQLRejectsAnyUnpermittedTable(t *testing.T) {
 			{Schema: "private", Table: "payroll"},
 		},
 	}})
-	_, err := service.validateAndAuthorizeSQL(context.Background(), &security.Caller{UserID: "alice"}, source, "SELECT 1", security.TablePermissionRead)
+	_, err := service.validateAndAuthorizeSQL(context.Background(), &security.Caller{UserID: "alice"}, source, "SELECT 1", nil)
 	if !errors.Is(err, security.ErrTableAccessDenied) {
 		t.Fatalf("validateAndAuthorizeSQL() error = %v, want ErrTableAccessDenied", err)
 	}
@@ -63,7 +63,7 @@ func TestValidateAndAuthorizeSQLRejectsDeniedColumnBeforeExecution(t *testing.T)
 		Tables:  []sqlanalysis.TableReference{{Schema: "public", Table: "employees"}},
 		Columns: []sqlanalysis.ColumnReference{{Schema: "public", Table: "employees", Column: "salary"}},
 	}})
-	_, err := service.validateAndAuthorizeSQL(context.Background(), &security.Caller{UserID: "alice"}, source, "SELECT salary FROM public.employees", security.TablePermissionRead)
+	_, err := service.validateAndAuthorizeSQL(context.Background(), &security.Caller{UserID: "alice"}, source, "SELECT salary FROM public.employees", nil)
 	if !errors.Is(err, security.ErrTableAccessDenied) {
 		t.Fatalf("validateAndAuthorizeSQL() error = %v, want denied column before execution", err)
 	}
@@ -73,7 +73,7 @@ func TestValidateAndAuthorizeSQLFailsClosedWithoutAST(t *testing.T) {
 	source := &model.DataSource{ID: "ds-1", Type: model.DatabaseTypePostgreSQL}
 	authorizer := security.NewTableAuthorizer(security.TableAuthorizationConfig{Enabled: true})
 	service := NewQueryServiceWithTableAuthorizer(nil, nil, false, authorizer, sql_translator.NewSQLTranslationManager(false)).(*queryService)
-	_, err := service.validateAndAuthorizeSQL(context.Background(), &security.Caller{UserID: "alice"}, source, "SELECT 1", security.TablePermissionRead)
+	_, err := service.validateAndAuthorizeSQL(context.Background(), &security.Caller{UserID: "alice"}, source, "SELECT 1", nil)
 	if !errors.Is(err, security.ErrTableAuthorizationUnavailable) {
 		t.Fatalf("validateAndAuthorizeSQL() error = %v, want ErrTableAuthorizationUnavailable", err)
 	}
@@ -216,7 +216,7 @@ func TestValidateAndAuthorizeSQLRejectsParserFailure(t *testing.T) {
 	service := NewQueryServiceWithTableAuthorizer(nil, nil, false, authorizer, newTestSQLTranslationManager()).(*queryService)
 	service.sqlValidator.SetASTAnalyzer(fixedSQLASTAnalyzer{err: errors.New("parser rejected the statement")})
 
-	_, err := service.validateAndAuthorizeSQL(context.Background(), &security.Caller{UserID: "alice"}, source, "SELECT * FROM ?", security.TablePermissionRead)
+	_, err := service.validateAndAuthorizeSQL(context.Background(), &security.Caller{UserID: "alice"}, source, "SELECT * FROM ?", nil)
 	if !errors.Is(err, security.ErrSQLSyntaxError) {
 		t.Fatalf("validateAndAuthorizeSQL() error = %v, want ErrSQLSyntaxError", err)
 	}

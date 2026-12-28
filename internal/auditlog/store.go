@@ -25,6 +25,7 @@ const (
 // Event contains identifiers and outcomes only. SQL text, bind values,
 // credentials, and result rows are never persisted.
 type Event struct {
+	AccessRequestID  string    `json:"accessRequestId,omitempty" gorm:"size:36;index"`
 	ID               string    `json:"id" gorm:"type:char(36);primaryKey"`
 	CorrelationID    string    `json:"correlationId,omitempty" gorm:"size:128;index"`
 	ActorID          string    `json:"actorId,omitempty" gorm:"size:255;index"`
@@ -47,17 +48,18 @@ type Event struct {
 func (Event) TableName() string { return "audit_events" }
 
 type Filter struct {
-	ActorID       string
-	TenantID      string
-	Transport     string
-	Operation     string
-	DataSourceID  string
-	Decision      string
-	CorrelationID string
-	From          *time.Time
-	To            *time.Time
-	Limit         int
-	Offset        int
+	AccessRequestID string
+	ActorID         string
+	TenantID        string
+	Transport       string
+	Operation       string
+	DataSourceID    string
+	Decision        string
+	CorrelationID   string
+	From            *time.Time
+	To              *time.Time
+	Limit           int
+	Offset          int
 }
 
 type Page struct {
@@ -247,6 +249,9 @@ func (s *Store) List(ctx context.Context, filter Filter) (*Page, error) {
 		offset = 0
 	}
 	query := s.db.WithContext(ctx).Model(&Event{})
+	if filter.AccessRequestID != "" {
+		query = query.Where("access_request_id = ?", filter.AccessRequestID)
+	}
 	if filter.ActorID != "" {
 		query = query.Where("actor_id = ?", filter.ActorID)
 	}

@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -192,6 +193,66 @@ func TestDescribeTableHidesRestrictedColumnsAndRelatedMetadata(t *testing.T) {
 	body := describeTableText(t, result)
 	if strings.Contains(body, "customer_email") || strings.Contains(body, "orders_email_idx") || strings.Contains(body, "customers") || strings.Contains(body, "orders_id_idx") {
 		t.Fatalf("restricted metadata leaked in response: %s", body)
+	}
+}
+
+func TestDescribeTableReadableColumns(t *testing.T) {
+	source := activeOwnedSource()
+	source.TenantID = "tenant-a"
+	shared := &stubTableDescriber{table: &metadata.TableSchema{
+		Name: "orders", Schema: "public",
+		Columns: []metadata.ColumnSchema{{Name: "id"}, {Name: "status"}, {Name: "amount"}},
+	}}
+	scope := func(columns ...string) []security.TableScope {
+		return []security.TableScope{{Schema: "public", Table: "orders", Columns: columns}}
+	}
+	type rule = security.TableAccessRule
+	for _, tc := range []struct {
+		name           string
+		read, metadata []security.TableScope
+		other          []rule
+		want           []string
+	}{
+		{"intersection", scope("amount", "id"), scope("id", "status"), nil, []string{"id"}},
+		{"metadata only", nil, scope("id"), nil, []string{}},
+		{"explicit empty read", scope([]string{}...), scope("id"), nil, []string{}},
+		{"explicit empty metadata", scope(), scope([]string{}...), nil, []string{}},
+		{"unrestricted read", scope(), scope("status", "id"), nil, []string{"id", "status"}},
+		{"unrestricted metadata", scope("status"), scope(), nil, []string{"status"}},
+		{"unrestricted table", scope(), scope(), nil, []string{"id", "status", "amount"}},
+		{"overlapping rules", scope("id"), scope("id", "status"), []rule{
+			{TenantID: "tenant-a", Read: scope("status", "amount")},
+		}, []string{"id", "status"}},
+		{"other tenants and users excluded", scope("id"), scope("id", "status"), []rule{
+			{TenantID: "tenant-b", UserID: "alice", Read: scope()},
+			{TenantID: "tenant-a", UserID: "bob", Read: scope()},
+		}, []string{"id"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rules := append([]rule{{TenantID: "tenant-a", UserID: "alice", Read: tc.read, Metadata: tc.metadata}}, tc.other...)
+			policy := security.NewTableAuthorizer(security.TableAuthorizationConfig{
+				Enabled: true, DataSources: map[string]security.DataSourceTablePolicy{source.ID: {Rules: rules}},
+			})
+			server := NewMCPServerWithTableAuthorizer(nil, describeTableRepo{source: source}, shared, policy)
+			ctx, request := describeTableRequest(t, &security.Caller{UserID: "alice", TenantID: "tenant-a"}, source.ID, "orders", "public")
+			result, err := server.handleDescribeTable(policy.PinRequest(ctx), request)
+			if err != nil || result.IsError {
+				t.Fatalf("describe result=%+v, error=%v", result, err)
+			}
+			var payload struct {
+				Readable []string `json:"readable_columns"`
+			}
+			body := describeTableText(t, result)
+			if err := json.Unmarshal([]byte(body), &payload); err != nil || payload.Readable == nil || !slices.Equal(payload.Readable, tc.want) {
+				t.Fatalf("expected readable_columns=%v, got %s, err=%v", tc.want, body, err)
+			}
+			if tc.metadata[0].Columns != nil && strings.Contains(body, "amount") {
+				t.Fatal("read grant disclosed a metadata-hidden field")
+			}
+			if len(shared.table.Columns) != 3 {
+				t.Fatal("metadata filtering mutated a shared table")
+			}
+		})
 	}
 }
 

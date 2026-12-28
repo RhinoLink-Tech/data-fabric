@@ -33,7 +33,7 @@ func HTTPMiddleware(recorder Recorder, maxBodyBytes int64) gin.HandlerFunc {
 			return
 		}
 		started := time.Now()
-		captureCtx := WithCapture(c.Request.Context())
+		captureCtx := WithCapture(security.WithAccessCapture(c.Request.Context()))
 		c.Request = c.Request.WithContext(captureCtx)
 		fingerprint, datasourceID, tables := captureRequestMetadata(c, maxBodyBytes, recorder)
 		c.Next()
@@ -50,7 +50,11 @@ func HTTPMiddleware(recorder Recorder, maxBodyBytes int64) gin.HandlerFunc {
 		if caller := security.CallerFromGin(c); caller != nil {
 			actorID, tenantID = caller.UserID, caller.TenantID
 		}
-		if id := c.Param("id"); datasourceID == "" && id != "" {
+		binding := security.AccessBinding(captureCtx)
+		if binding.SourceID != "" {
+			datasourceID = binding.SourceID
+		}
+		if id := c.Param("id"); datasourceID == "" && id != "" && !strings.HasPrefix(c.FullPath(), "/api/v1/access-requests") {
 			datasourceID = id
 		}
 		correlationID, _ := c.Get("correlation_id")
@@ -69,7 +73,7 @@ func HTTPMiddleware(recorder Recorder, maxBodyBytes int64) gin.HandlerFunc {
 			}
 		}
 		event := Event{
-			CorrelationID: correlation, ActorID: actorID, TenantID: tenantID,
+			AccessRequestID: binding.RequestID, CorrelationID: correlation, ActorID: actorID, TenantID: tenantID,
 			Transport: "rest", Operation: operation, DataSourceID: datasourceID,
 			Tables: tables, QueryFingerprint: fingerprint,
 			PolicyRevision: security.PolicyRevisionFromContext(c.Request.Context()), Decision: decision,

@@ -51,7 +51,7 @@ type schemaSearchCandidate struct {
 
 // handleSearchSchema returns only a bounded set of permitted table identities.
 // It searches table/schema names first, then visible column names and comments.
-func (m *MCPServer) handleSearchSchema(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (m *MCPServer) handleSearchSchema(ctx context.Context, request mcp.CallToolRequest) (out *mcp.CallToolResult, returnErr error) {
 	dataSourceID := strings.TrimSpace(mcp.ParseString(request, "datasource_id", ""))
 	query := strings.TrimSpace(mcp.ParseString(request, "query", ""))
 	if dataSourceID == "" {
@@ -74,6 +74,21 @@ func (m *MCPServer) handleSearchSchema(ctx context.Context, request mcp.CallTool
 	}
 	if dataSource.Status != model.DataSourceStatusActive {
 		return mcp.NewToolResultError("data source is not active"), nil
+	}
+	ctx, check, err := m.tableAuthorizer.BindAccess(ctx, caller, dataSource)
+	if err != nil {
+		markMCPAuthorizationError(ctx, err)
+		return mcp.NewToolResultError("schema metadata is unavailable or access is denied"), nil
+	}
+	if check != nil {
+		defer func() {
+			if out != nil && !out.IsError && returnErr == nil {
+				if denied := check.Confirm(ctx); denied != nil {
+					markMCPAuthorizationError(ctx, denied)
+					out = mcp.NewToolResultError("schema metadata is unavailable or access is denied")
+				}
+			}
+		}()
 	}
 	if m.tableDescriber == nil {
 		return mcp.NewToolResultError("schema search is not available on this server"), nil

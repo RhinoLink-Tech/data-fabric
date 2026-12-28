@@ -47,7 +47,10 @@ func (env *Environment) tableAuthorizationPolicy() security.TableAuthorizationCo
 }
 
 func (env *Environment) publishManagedPolicy(ctx context.Context) error {
-	policy := env.tableAuthorizationPolicy()
+	return env.publishReferencePolicy(ctx, env.tableAuthorizationPolicy(), "")
+}
+
+func (env *Environment) publishReferencePolicy(ctx context.Context, policy security.TableAuthorizationConfig, basedOn string) error {
 	if len(policy.DataSources) == 0 {
 		return fmt.Errorf("cannot publish an empty reference table policy")
 	}
@@ -57,6 +60,9 @@ func (env *Environment) publishManagedPolicy(ctx context.Context) error {
 	}
 	if err := env.policyAdminRequest(ctx, "rest-a", http.MethodGet, "/internal/table-policy", nil, &current); err != nil {
 		return fmt.Errorf("read active table policy: %w", err)
+	}
+	if basedOn != "" && current.Status.Revision != basedOn {
+		return fmt.Errorf("reference table policy changed while preparing publication")
 	}
 	expected, err := strconv.ParseInt(current.Status.Revision, 10, 64)
 	if err != nil || expected <= 0 {

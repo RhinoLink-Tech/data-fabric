@@ -89,6 +89,7 @@ type TablePolicyPublicationResult struct {
 }
 
 type TablePolicyManager struct {
+	columns      ColumnProbe
 	db           *gorm.DB
 	authorizer   *TableAuthorizer
 	pollInterval time.Duration
@@ -135,6 +136,7 @@ func newTablePolicyManager(db *gorm.DB, authorizer *TableAuthorizer, initial Tab
 }
 
 func (m *TablePolicyManager) initialize(ctx context.Context, initial TableAuthorizationConfig) (*TableAuthorizationSnapshot, error) {
+	initial = stampApprovals(initial, nil, 1)
 	configJSON, err := json.Marshal(initial)
 	if err != nil {
 		return nil, fmt.Errorf("encode initial table policy: %w", err)
@@ -352,13 +354,23 @@ func (m *TablePolicyManager) GetRevision(ctx context.Context, revision int64) (T
 }
 
 func (m *TablePolicyManager) Validate(policy TableAuthorizationConfig) error {
+	return m.ValidateContext(context.Background(), policy)
+}
+
+func (m *TablePolicyManager) ValidateContext(ctx context.Context, policy TableAuthorizationConfig) error {
 	if !policy.Enabled {
 		return fmt.Errorf("%w: enabled must remain true while managed policy publication is active", ErrTablePolicyInvalid)
 	}
 	if err := policy.Validate(); err != nil {
 		return fmt.Errorf("%w: %v", ErrTablePolicyInvalid, err)
 	}
-	return nil
+	if err := m.validateApprovalChange(ctx, policy); err != nil {
+		return err
+	}
+	if err := m.validateRowSources(ctx, policy); err != nil {
+		return err
+	}
+	return m.validateManagedFields(ctx, policy)
 }
 
 func (m *TablePolicyManager) Publish(ctx context.Context, expectedRevision int64, publisher string, policy TableAuthorizationConfig) (TablePolicyPublicationResult, error) {
@@ -376,13 +388,14 @@ func (m *TablePolicyManager) Publish(ctx context.Context, expectedRevision int64
 	if current != nil {
 		result.PreviousRevision = current.Revision
 	}
-	if err := m.Validate(policy); err != nil {
+	if err := m.ValidateContext(ctx, policy); err != nil {
 		if recordErr := m.recordAttempt(ctx, expectedRevision, 0, publisher, "rejected", "validation_failed"); recordErr != nil {
 			return result, fmt.Errorf("%w: %v (validation: %v)", ErrTablePolicyAuditUnavailable, recordErr, err)
 		}
 		result.Outcome, result.AuditRecorded = "rejected", true
 		return result, err
 	}
+	policy = stampApprovals(policy, current, expectedRevision+1)
 	configJSON, err := json.Marshal(policy)
 	if err != nil {
 		if recordErr := m.recordAttempt(ctx, expectedRevision, 0, publisher, "rejected", "encoding_failed"); recordErr != nil {
@@ -399,7 +412,7 @@ func (m *TablePolicyManager) Publish(ctx context.Context, expectedRevision int64
 			return fmt.Errorf("lock table policy head: %w", err)
 		}
 		result.PreviousRevision = fmt.Sprint(head.Revision)
-		if head.Revision != expectedRevision {
+		if head.Revision != expectedRevision || current == nil || current.Revision != fmt.Sprint(expectedRevision) {
 			publishErr = ErrTablePolicyRevisionConflict
 			return tx.Create(&tablePolicyPublication{
 				ID: uuid.NewString(), ExpectedRevision: expectedRevision, Revision: head.Revision,

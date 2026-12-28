@@ -10,6 +10,7 @@ import (
 
 	"github.com/RhinoLink-Tech/data-fabric/internal/security"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 const maxTablePolicyRequestBytes = 1 << 20
@@ -36,9 +37,35 @@ func (tc *TablePolicyController) Get(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
-		"status": tc.manager.Status(),
-		"policy": tc.manager.CurrentSnapshot().Config,
+		"status":           tc.manager.Status(),
+		"policy":           tc.manager.CurrentSnapshot().Config,
+		"rowFilterSources": security.RowFilterSources(),
+		"effectivePreview": tc.manager.CanPreview(),
+		"accessApprovals":  tc.AccessEnabled(),
 	})
+}
+
+// Effective previews one published grant for the administrator's own tenant.
+func (tc *TablePolicyController) Effective(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var in security.EffectiveAccessInput
+	if decodeTablePolicyRequest(c, &in) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_POLICY_REQUEST"})
+		return
+	}
+	result, err := tc.manager.EffectiveAccess(c.Request.Context(), security.CallerFromGin(c), in)
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, result)
+	case errors.Is(err, security.ErrTableAccessDenied):
+		c.JSON(http.StatusNotFound, gin.H{"code": "NO_EFFECTIVE_ACCESS"})
+	case errors.Is(err, security.ErrTablePolicyRevisionConflict):
+		c.JSON(http.StatusConflict, gin.H{"code": "TABLE_POLICY_REVISION_CONFLICT"})
+	case errors.Is(err, security.ErrScopeMismatch):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "TABLE_SCOPE_UNVERIFIED"})
+	default:
+		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "TABLE_POLICY_UNAVAILABLE"})
+	}
 }
 
 func (tc *TablePolicyController) GetRevision(c *gin.Context) {
@@ -53,6 +80,10 @@ func (tc *TablePolicyController) GetRevision(c *gin.Context) {
 	}
 	snapshot, err := tc.manager.GetRevision(c.Request.Context(), revision)
 	if err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"code": "TABLE_POLICY_UNAVAILABLE"})
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{"code": "TABLE_POLICY_REVISION_NOT_FOUND"})
 		return
 	}
@@ -111,7 +142,7 @@ func (tc *TablePolicyController) Validate(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_POLICY_REQUEST", "message": "Request body must contain a valid policy object."})
 		return
 	}
-	if err := tc.manager.Validate(req.Policy); err != nil {
+	if err := tc.manager.ValidateContext(c.Request.Context(), req.Policy); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "TABLE_POLICY_INVALID", "message": safePolicyValidationError(err)})
 		return
 	}

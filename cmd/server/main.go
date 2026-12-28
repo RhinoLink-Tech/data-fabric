@@ -137,7 +137,32 @@ func newTablePolicyManager(db *gorm.DB, cfg *config.Config, authorizer *security
 	if err != nil {
 		return nil, fmt.Errorf("initialize table policy manager: %w", err)
 	}
+	if cfg.Security.EnableAccessApprovals {
+		if manager == nil || !cfg.Security.EnableAuth || !cfg.Security.EnforceReadOnly || !cfg.TableAuthorization.Enabled {
+			return nil, fmt.Errorf("access approvals require authentication, read-only sources and managed table policies")
+		}
+		if err := manager.EnableAccessApprovals(); err != nil {
+			return nil, err
+		}
+	}
 	return manager, nil
+}
+
+func wirePolicyColumns(manager *security.TablePolicyManager, extractor *metadata.MetadataExtractor) {
+	manager.SetColumnProbe(func(ctx context.Context, id, schema, table string) (map[string]string, error) {
+		info, err := extractor.ExtractTableSchemaInSchema(ctx, id, schema, table)
+		if err != nil || info == nil || info.Name != table || info.Schema != schema || len(info.Columns) == 0 {
+			return nil, security.ErrScopeMismatch
+		}
+		cols := make(map[string]string, len(info.Columns))
+		for _, c := range info.Columns {
+			if _, dup := cols[c.Name]; dup || c.Name == "" || c.Type == "" {
+				return nil, security.ErrScopeMismatch
+			}
+			cols[c.Name] = c.Type
+		}
+		return cols, nil
+	})
 }
 
 func configureManagedTablePolicyMetrics(manager *security.TablePolicyManager) {
@@ -243,13 +268,14 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 
 	// Initialize services
 	datasourceService := service.NewDataSourceService(datasourceRepo, connPool, healthChecker)
-	tableAuthorizer := security.NewTableAuthorizer(cfg.TableAuthorization)
+	tableAuthorizer := security.NewTableAuthorizerWithRowSources(cfg.TableAuthorization, datasourceRepo.GetForRevalidation)
 	tablePolicyManager, err := newTablePolicyManager(db, cfg, tableAuthorizer)
 	if err != nil {
 		return err
 	}
 	configureManagedTablePolicyMetrics(tablePolicyManager)
 	if tablePolicyManager != nil {
+		wirePolicyColumns(tablePolicyManager, metadata.NewMetadataExtractor(connPool, datasourceRepo))
 		tablePolicyManager.Start(context.Background())
 		defer tablePolicyManager.Stop()
 	}
@@ -579,13 +605,14 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 	// The query lifecycle cleanup below runs before connection pools and the
 	// metadata database are closed (#32).
 	defer closeGatewayResources(db, connPool)
-	tableAuthorizer := security.NewTableAuthorizer(cfg.TableAuthorization)
+	tableAuthorizer := security.NewTableAuthorizerWithRowSources(cfg.TableAuthorization, datasourceRepo.GetForRevalidation)
 	tablePolicyManager, err := newTablePolicyManager(db, cfg, tableAuthorizer)
 	if err != nil {
 		return err
 	}
 	configureManagedTablePolicyMetrics(tablePolicyManager)
 	if tablePolicyManager != nil {
+		wirePolicyColumns(tablePolicyManager, metadata.NewMetadataExtractor(connPool, datasourceRepo))
 		tablePolicyManager.Start(context.Background())
 		defer tablePolicyManager.Stop()
 	}
