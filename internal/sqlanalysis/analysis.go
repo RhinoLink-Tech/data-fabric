@@ -14,6 +14,7 @@ type Analysis struct {
 	UnresolvedTables  bool              `json:"unresolved_tables"`
 	Columns           []ColumnReference `json:"columns"`
 	UnresolvedColumns bool              `json:"unresolved_columns"`
+	RowSelect         *RowSelect        `json:"row_select,omitempty"`
 }
 
 // TableReference is a physical table identified by the dialect-aware parser.
@@ -39,4 +40,16 @@ type ColumnReference struct {
 	// Unqualified is true when SQL omitted both catalog and schema from the
 	// physical table name; datasource defaults may resolve it during policy checks.
 	Unqualified bool `json:"unqualified,omitempty"`
+}
+
+// RowSelect describes the small, fully understood subset the gateway can
+// reconstruct with mandatory predicates. No SQL fragments or values cross
+// this boundary. A missing plan is never permission to run the original SQL.
+type RowSelect struct {
+	Columns []string `json:"columns"`
+	Count   bool     `json:"count,omitempty"`
+	Alias   string   `json:"alias,omitempty"`
+	Equals  []string `json:"equals,omitempty"`
+	Order   string   `json:"order,omitempty"`
+	Desc    bool     `json:"desc,omitempty"`
 }

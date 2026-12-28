@@ -1,4 +1,4 @@
-# PostgreSQL order isolation by login
+# Gateway row filtering and PostgreSQL native isolation
 
 This [#962](https://github.com/RhinoLink-Tech/data-fabric/issues/962) example
 tests the database side of the enterprise authorization design. Two tenants
@@ -110,9 +110,33 @@ grants. This is withdrawal of a gateway policy. It does not drop the
 database login. Already executing requests can finish on their pinned
 snapshot under [ADR-004](../../docs/decisions/adr-004-versioned-table-policy-publication.md).
 
+## Gateway filters on a shared source
+
+The same REST and remote MCP command also tests ordinary PostgreSQL and
+MySQL `orders` tables in the disposable stack. Neither sample table needs
+native row security. Each database uses one shared registration for two
+signed callers. The gateway binds a mandatory status equality and exposes
+only `id`. Both callers issue `SELECT id FROM orders ORDER BY id`.
+
+| Caller in tenant-a | Fixed status | IDs before change | Count |
+|---|---|---|---|
+| app-a | shipped | 1, 3 | 2 |
+| app-b | new | 2 | 1 |
+
+The run checks an out-of-scope bound ID, forbidden columns and unsupported
+query shapes, counts, independent continuations and the Agent metadata
+hint. It changes only app-a's row condition to `new` on each database.
+After propagation, all eight old continuations across two databases, two
+transports and two execution modes must be denied. Fresh app-a requests
+must see only ID 2. The database-only runner above covers the native
+PostgreSQL fixture separately.
+
+See [gateway row rules](../../docs/security/table-level-authorization.md#gateway-row-rules-for-postgresql-and-mysql)
+for configuration, trust assumptions and the supported SQL subset.
+
 ## Limits
 
-This reference assumes fixed, pre-provisioned bindings. Do not switch the
+The native PostgreSQL scenario assumes fixed, pre-provisioned bindings. Do not switch the
 login of an existing pool or expose its database credentials. Tenant peers
 may see source registrations under existing source-discovery rules. Access
 to the protected table and its metadata is checked separately. The fixture

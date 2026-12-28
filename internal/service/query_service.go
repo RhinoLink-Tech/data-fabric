@@ -42,6 +42,7 @@ type QuerySession struct {
 	DataSourceID string
 	SQL          string
 	Tables       []sqlanalysis.TableReference
+	rowGuard     security.RowGuard
 	// Parameters are the ordered bind values the statement was executed
 	// with (#21). They live in memory only and are re-bound for every
 	// continuation batch and count, exactly as the first batch bound them.
@@ -222,29 +223,33 @@ func (qs *queryService) ValidateQuery(ctx context.Context, caller *security.Call
 
 	// The same parsed table set is checked for both REST validation and query
 	// execution, so callers cannot validate a table they cannot read.
-	_, err = qs.validateAndAuthorizeSQL(ctx, caller, dataSource, sqlToValidate, security.TablePermissionRead)
+	_, err = qs.validateAndAuthorizeSQL(ctx, caller, dataSource, sqlToValidate, req.Parameters)
 	return err
+}
+
+type preparedRead struct {
+	sql        string
+	parameters []any
+	tables     []sqlanalysis.TableReference
 }
 
 // validateAndAuthorizeSQL validates a query and, when enabled, authorizes every
 // AST-resolved physical table and column. It fails closed if policy checks cannot
 // be completed by the dialect-aware analyzer.
-func (qs *queryService) validateAndAuthorizeSQL(ctx context.Context, caller *security.Caller, dataSource *model.DataSource, query string, permission security.TablePermission) ([]sqlanalysis.TableReference, error) {
+func (qs *queryService) validateAndAuthorizeSQL(ctx context.Context, caller *security.Caller, dataSource *model.DataSource, query string, parameters []any) (preparedRead, error) {
 	if qs.tableAuthorizer == nil || !qs.tableAuthorizer.Enabled() {
-		return nil, qs.sqlValidator.ValidateDataSourceSyntaxContext(ctx, query, dataSource.Type)
+		return preparedRead{sql: query, parameters: parameters}, qs.sqlValidator.ValidateDataSourceSyntaxContext(ctx, query, dataSource.Type)
 	}
 	if !qs.sqlValidator.SupportsASTAnalysis() {
-		return nil, security.ErrTableAuthorizationUnavailable
+		return preparedRead{}, security.ErrTableAuthorizationUnavailable
 	}
 	analysis, err := qs.sqlValidator.AnalyzeStatementForDataSourceContext(ctx, query, dataSource.Type)
 	if err != nil {
-		return nil, err
+		return preparedRead{}, err
 	}
 	auditlog.AddTableReferences(ctx, analysis.Tables)
-	if err := qs.tableAuthorizer.AuthorizeAnalysis(ctx, caller, dataSource, analysis, permission); err != nil {
-		return nil, err
-	}
-	return analysis.Tables, nil
+	sql, args, err := qs.tableAuthorizer.PlanRead(ctx, caller, dataSource, analysis, query, parameters)
+	return preparedRead{sql: sql, parameters: args, tables: analysis.Tables}, err
 }
 
 // translateSQLIfNeeded translates SQL if a source dialect is specified and differs from target
@@ -365,10 +370,12 @@ func (qs *queryService) FetchQuery(ctx context.Context, caller *security.Caller,
 
 	// Validate after dialect conversion so valid source-dialect SQL is not rejected
 	// by the validator before it is converted to the target dialect.
-	tables, err := qs.validateAndAuthorizeSQL(ctx, caller, datasource, sqlToExecute, security.TablePermissionRead)
+	ctx = qs.tableAuthorizer.PinRequest(ctx)
+	prepared, err := qs.validateAndAuthorizeSQL(ctx, caller, datasource, sqlToExecute, parameters)
 	if err != nil {
 		return nil, fmt.Errorf("SQL validation failed: %w", err)
 	}
+	sqlToExecute, parameters, tables := prepared.sql, prepared.parameters, prepared.tables
 
 	releaseAdmission, admitted := qs.acquireQueryAdmission(caller)
 	if !admitted {
@@ -430,6 +437,7 @@ func (qs *queryService) FetchQuery(ctx context.Context, caller *security.Caller,
 		DataSourceID: req.DataSourceID,
 		SQL:          sqlToExecute,
 		Tables:       tables,
+		rowGuard:     qs.tableAuthorizer.RowGuard(ctx, datasource, caller),
 		Parameters:   parameters,
 		Type:         req.Type,
 		BatchSize:    req.BatchSize,
@@ -559,7 +567,7 @@ func (qs *queryService) FetchNextBatch(ctx context.Context, caller *security.Cal
 		qs.sessionManager.Delete(session.QueryID)
 		return nil, err
 	}
-	if err := reauthorizeSavedQuery(ctx, caller, datasource, qs.tableAuthorizer, qs.sqlValidator, session.SQL, session.Tables); err != nil {
+	if err := reauthorizeSavedQuery(ctx, caller, datasource, qs.tableAuthorizer, qs.sqlValidator, session.SQL, session.Tables, session.rowGuard); err != nil {
 		if session.budget.expired(time.Now()) {
 			qs.discardBudgetSession(session)
 			return nil, ErrQueryDurationLimitExceeded

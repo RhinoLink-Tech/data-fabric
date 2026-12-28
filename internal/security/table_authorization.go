@@ -42,6 +42,8 @@ type TableAuthorizationConfig struct {
 type DataSourceTablePolicy struct {
 	AdminOverride bool              `mapstructure:"admin_override" json:"admin_override,omitempty"`
 	Rules         []TableAccessRule `mapstructure:"rules" json:"rules,omitempty"`
+	// Kept separate so older policy readers cannot turn a filtered grant into an unfiltered one.
+	RowRules []TableAccessRule `mapstructure:"row_rules" json:"row_rules,omitempty"`
 }
 
 type TableAccessRule struct {
@@ -49,6 +51,7 @@ type TableAccessRule struct {
 	TenantID string       `mapstructure:"tenant_id" json:"tenant_id,omitempty"`
 	Read     []TableScope `mapstructure:"read" json:"read,omitempty"`
 	Metadata []TableScope `mapstructure:"metadata" json:"metadata,omitempty"`
+	Filters  []RowFilter  `mapstructure:"filters" json:"filters,omitempty"`
 }
 
 // TableScope names one table, or an explicit wildcard scope. Empty catalog or
@@ -71,7 +74,10 @@ func (c TableAuthorizationConfig) Validate() error {
 		if strings.TrimSpace(sourceID) == "" {
 			return fmt.Errorf("table_authorization.data_sources contains an empty data-source ID")
 		}
-		for ruleIndex, rule := range policy.Rules {
+		if err := policy.validateRows(); err != nil {
+			return err
+		}
+		for ruleIndex, rule := range policy.accessRules() {
 			if strings.TrimSpace(rule.UserID) == "" && strings.TrimSpace(rule.TenantID) == "" {
 				return fmt.Errorf("table_authorization.data_sources.%s.rules[%d] requires user_id or tenant_id", sourceID, ruleIndex)
 			}
@@ -113,6 +119,7 @@ type pinnedTablePolicy struct {
 }
 
 type TableAuthorizer struct {
+	rowSource  func(context.Context, string) (*model.DataSource, error)
 	current    atomic.Pointer[TableAuthorizationSnapshot]
 	managed    atomic.Bool
 	lastSyncNS atomic.Int64
@@ -136,7 +143,7 @@ func (a *TableAuthorizer) Enabled() bool {
 // PinRequest captures the current policy version for the lifetime of one
 // REST request or MCP tool call. Freshness is evaluated once at the boundary.
 func (a *TableAuthorizer) PinRequest(ctx context.Context) context.Context {
-	if a == nil {
+	if _, pinned := ctx.Value(tablePolicyRequestContextKey{}).(pinnedTablePolicy); a == nil || pinned {
 		return ctx
 	}
 	snapshot := a.current.Load()
@@ -223,6 +230,9 @@ func (a *TableAuthorizer) AuthorizeAnalysis(ctx context.Context, caller *Caller,
 		return err
 	}
 	if len(analysis.Tables) == 0 {
+		if len(snapshot.Config.DataSources[dataSource.ID].RowRules) > 0 {
+			return ErrTableAccessDenied
+		}
 		if len(analysis.Columns) == 0 && !analysis.UnresolvedColumns {
 			return nil
 		}
@@ -240,7 +250,7 @@ func (a *TableAuthorizer) AuthorizeAnalysis(ctx context.Context, caller *Caller,
 		table := qualifyTableReference(dataSource, sqlanalysis.TableReference{
 			Catalog: column.Catalog, Schema: column.Schema, Table: column.Table, Unqualified: column.Unqualified,
 		})
-		granted, restricted, allowed := columnGrant(caller, policy.Rules, table, permission, column.Column)
+		granted, restricted, allowed := columnGrant(caller, policy.accessRules(), table, permission, column.Column)
 		if !granted || restricted && !allowed {
 			slog.WarnContext(ctx, "column authorization denied",
 				"data_source_id", dataSource.ID,
@@ -257,7 +267,7 @@ func (a *TableAuthorizer) AuthorizeAnalysis(ctx context.Context, caller *Caller,
 	if analysis.UnresolvedColumns {
 		for _, reference := range analysis.Tables {
 			table := qualifyTableReference(dataSource, reference)
-			if hasRestrictedColumns(caller, policy.Rules, table, permission) {
+			if hasRestrictedColumns(caller, policy.accessRules(), table, permission) {
 				slog.WarnContext(ctx, "column authorization denied for unresolved column reference",
 					"data_source_id", dataSource.ID,
 					"user_id", caller.UserID,
@@ -304,16 +314,19 @@ func (a *TableAuthorizer) FilterColumns(ctx context.Context, caller *Caller, dat
 		return append([]string(nil), names...), false, nil
 	}
 	table = qualifyTableReference(dataSource, table)
-	if !hasTableGrant(caller, policy.Rules, table, permission) {
+	if !hasTableGrant(caller, policy.accessRules(), table, permission) {
 		return nil, false, ErrTableAccessDenied
 	}
-	_, restricted, _ := columnGrant(caller, policy.Rules, table, permission, "")
+	if !policy.supportsRows(dataSource) {
+		return nil, false, ErrTableAccessDenied
+	}
+	_, restricted, _ := columnGrant(caller, policy.accessRules(), table, permission, "")
 	if !restricted {
 		return append([]string(nil), names...), false, nil
 	}
 	visible := make([]string, 0, len(names))
 	for _, name := range names {
-		_, _, allowed := columnGrant(caller, policy.Rules, table, permission, name)
+		_, _, allowed := columnGrant(caller, policy.accessRules(), table, permission, name)
 		if allowed {
 			visible = append(visible, name)
 		}
@@ -369,9 +382,12 @@ func (a *TableAuthorizer) FilterReferences(ctx context.Context, caller *Caller, 
 	filtered := make([]sqlanalysis.TableReference, 0, len(tables))
 	for _, table := range tables {
 		table = qualifyTableReference(dataSource, table)
-		if hasTableGrant(caller, policy.Rules, table, permission) {
+		if hasTableGrant(caller, policy.accessRules(), table, permission) {
 			filtered = append(filtered, table)
 		}
+	}
+	if len(filtered) > 0 && !policy.supportsRows(dataSource) {
+		return nil, ErrTableAccessDenied
 	}
 	return filtered, nil
 }
@@ -467,7 +483,7 @@ func (a *TableAuthorizer) RequiresColumnAuthorization(ctx context.Context, calle
 		return false
 	}
 	if len(tables) == 0 {
-		for _, rule := range policy.Rules {
+		for _, rule := range policy.accessRules() {
 			if rule.UserID != "" && rule.UserID != caller.UserID || rule.TenantID != "" && rule.TenantID != caller.TenantID {
 				continue
 			}
@@ -486,7 +502,7 @@ func (a *TableAuthorizer) RequiresColumnAuthorization(ctx context.Context, calle
 		}
 	}
 	for _, reference := range tables {
-		if hasRestrictedColumns(caller, policy.Rules, qualifyTableReference(dataSource, reference), permission) {
+		if hasRestrictedColumns(caller, policy.accessRules(), qualifyTableReference(dataSource, reference), permission) {
 			return true
 		}
 	}

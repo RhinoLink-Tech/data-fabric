@@ -243,7 +243,7 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 
 	// Initialize services
 	datasourceService := service.NewDataSourceService(datasourceRepo, connPool, healthChecker)
-	tableAuthorizer := security.NewTableAuthorizer(cfg.TableAuthorization)
+	tableAuthorizer := security.NewTableAuthorizerWithRowSources(cfg.TableAuthorization, datasourceRepo.GetForRevalidation)
 	tablePolicyManager, err := newTablePolicyManager(db, cfg, tableAuthorizer)
 	if err != nil {
 		return err
@@ -579,7 +579,7 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 	// The query lifecycle cleanup below runs before connection pools and the
 	// metadata database are closed (#32).
 	defer closeGatewayResources(db, connPool)
-	tableAuthorizer := security.NewTableAuthorizer(cfg.TableAuthorization)
+	tableAuthorizer := security.NewTableAuthorizerWithRowSources(cfg.TableAuthorization, datasourceRepo.GetForRevalidation)
 	tablePolicyManager, err := newTablePolicyManager(db, cfg, tableAuthorizer)
 	if err != nil {
 		return err

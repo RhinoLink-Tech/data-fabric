@@ -352,13 +352,17 @@ func (m *TablePolicyManager) GetRevision(ctx context.Context, revision int64) (T
 }
 
 func (m *TablePolicyManager) Validate(policy TableAuthorizationConfig) error {
+	return m.ValidateContext(context.Background(), policy)
+}
+
+func (m *TablePolicyManager) ValidateContext(ctx context.Context, policy TableAuthorizationConfig) error {
 	if !policy.Enabled {
 		return fmt.Errorf("%w: enabled must remain true while managed policy publication is active", ErrTablePolicyInvalid)
 	}
 	if err := policy.Validate(); err != nil {
 		return fmt.Errorf("%w: %v", ErrTablePolicyInvalid, err)
 	}
-	return nil
+	return m.validateRowSources(ctx, policy)
 }
 
 func (m *TablePolicyManager) Publish(ctx context.Context, expectedRevision int64, publisher string, policy TableAuthorizationConfig) (TablePolicyPublicationResult, error) {
@@ -376,7 +380,7 @@ func (m *TablePolicyManager) Publish(ctx context.Context, expectedRevision int64
 	if current != nil {
 		result.PreviousRevision = current.Revision
 	}
-	if err := m.Validate(policy); err != nil {
+	if err := m.ValidateContext(ctx, policy); err != nil {
 		if recordErr := m.recordAttempt(ctx, expectedRevision, 0, publisher, "rejected", "validation_failed"); recordErr != nil {
 			return result, fmt.Errorf("%w: %v (validation: %v)", ErrTablePolicyAuditUnavailable, recordErr, err)
 		}

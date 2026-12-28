@@ -64,7 +64,10 @@ func CheckEnterpriseRows(ctx context.Context, env *reference.Environment, out io
 			}
 		}
 	}
-	return checkEnterpriseWithdrawal(ctx, wires, mcp, sources, out)
+	if err := checkEnterpriseWithdrawal(ctx, wires, mcp, sources, out); err != nil {
+		return err
+	}
+	return checkGatewayRows(ctx, wires, mcp, out)
 }
 
 // The REST publisher and the MCP query gateway are different processes. Wait
@@ -376,5 +379,128 @@ func checkEnterpriseWithdrawal(ctx context.Context, wires []wire, mcp wire, sour
 		}
 		fmt.Fprintf(out, "PASS %s withdrawal after policy convergence: fresh read and both cursors denied, three independent grants preserved\n", w.kind)
 	}
+	return nil
+}
+
+// checkGatewayRows uses the unmodified MySQL and PostgreSQL sample tables.
+// Neither login has a database row policy. Both readers use the same source ID.
+func checkGatewayRows(ctx context.Context, wires []wire, mcp wire, out io.Writer) error {
+	const query = "SELECT id FROM orders ORDER BY id"
+	type cursor struct {
+		w      wire
+		first  batch
+		source reference.Source
+	}
+	var open []cursor
+	for _, kind := range []string{"mysql", "postgresql"} {
+		source := mcp.env.Sources[kind]
+		desc, err := mcp.tool(ctx, "app-a", "", "describe_table", map[string]any{
+			"datasource_id": source.ID, "schema": source.Schema, "table_name": "orders",
+		})
+		if err != nil {
+			return err
+		}
+		var detail struct {
+			Enforced bool     `json:"row_filter_enforced"`
+			Readable []string `json:"readable_columns"`
+		}
+		if err := desc.decode(&detail); err != nil || !detail.Enforced || !slices.Equal(detail.Readable, []string{"id"}) ||
+			bytes.Contains(desc.data, []byte(`"status"`)) || bytes.Contains(desc.data, []byte("shipped")) {
+			return fmt.Errorf("%s missing Agent row indicator or leaked policy details", kind)
+		}
+		placeholder := "?"
+		if kind == "postgresql" {
+			placeholder = "$1"
+		}
+		for _, w := range wires {
+			for _, statement := range []string{
+				"SELECT status FROM orders", "SELECT id FROM orders UNION ALL SELECT id FROM orders",
+				"SELECT id FROM orders WHERE id = 2", "SELECT id FROM orders LIMIT 1",
+				"SELECT a.id FROM orders a JOIN orders b ON a.id = b.id",
+			} {
+				if err := deniedQuery(ctx, w, "app-a", source, statement); err != nil {
+					return fmt.Errorf("%s %s protected scope: %w", kind, w.kind, err)
+				}
+			}
+			if err := deniedQuery(ctx, w, "unmapped-peer", source, query); err != nil {
+				return err
+			}
+			for _, mode := range []string{"pagination", "streaming"} {
+				run := func(actor, sql string, args ...any) (batch, error) {
+					return readBatch(w.queryWithMode(ctx, actor, "", source, sql, args, 1, 10, mode))
+				}
+				first, err := run("app-a", query)
+				if err != nil {
+					return fmt.Errorf("%s %s %s first page: %w", kind, w.kind, mode, err)
+				}
+				if first.ExecutionMode != mode || expectPage(first, "", "1", 2, true) != nil {
+					return fmt.Errorf("%s %s %s incorrect first page", kind, w.kind, mode)
+				}
+				last, err := readBatch(w.next(ctx, "app-a", first))
+				if err != nil || expectPage(last, first.QueryID, "3", 2, false) != nil {
+					return fmt.Errorf("%s %s %s incorrect continuation", kind, w.kind, mode)
+				}
+				peer, err := run("app-b", query)
+				if err != nil || expectPage(peer, "", "2", 1, false) != nil {
+					return fmt.Errorf("%s %s %s incorrect peer scope", kind, w.kind, mode)
+				}
+				count, err := run("app-a", "SELECT COUNT(id) AS n FROM orders")
+				if err != nil || expectPage(count, "", "2", 1, false) != nil {
+					return fmt.Errorf("%s %s %s incorrect scoped count", kind, w.kind, mode)
+				}
+				absent, err := run("app-a", "SELECT id FROM orders WHERE id = "+placeholder, 2)
+				if err != nil || absent.TotalCount != 0 || len(absent.Entries) != 0 || absent.NextURI != "" {
+					return fmt.Errorf("%s %s %s out-of-scope bind: %v", kind, w.kind, mode, err)
+				}
+				page, err := run("app-a", query)
+				if err != nil || page.NextURI == "" {
+					return fmt.Errorf("%s %s %s open continuation", kind, w.kind, mode)
+				}
+				open = append(open, cursor{w, page, source})
+				fmt.Fprintf(out, "PASS gateway %s %s %s shared source, two identities, hidden filter, count, bindings and pages\n", kind, w.kind, mode)
+			}
+		}
+	}
+	if err := mcp.env.ChangeGatewayRows(ctx); err != nil {
+		return err
+	}
+	wait, cancel := context.WithTimeout(ctx, security.TablePolicyPropagationWindow)
+	defer cancel()
+	for {
+		result, err := mcp.tool(wait, "operator", "", "get_table_policy", nil)
+		if err != nil {
+			return err
+		}
+		var current struct {
+			Policy security.TableAuthorizationConfig
+			Status security.TablePolicyStatus
+		}
+		if err := result.decode(&current); err != nil {
+			return err
+		}
+		rules := current.Policy.DataSources[mcp.env.Sources["mysql"].ID].RowRules
+		if current.Status.Fresh && len(rules) == 2 && len(rules[0].Filters) == 1 && rules[0].Filters[0].Value == "new" {
+			break
+		}
+		select {
+		case <-wait.Done():
+			return wait.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	for _, c := range open {
+		reply, err := c.w.next(ctx, "app-a", c.first)
+		if err != nil {
+			return err
+		}
+		if err := reply.expectError(c.w.kind, http.StatusForbidden, "TABLE_ACCESS_DENIED", tableDenied); err != nil {
+			return fmt.Errorf("old row scope continuation: %w", err)
+		}
+		fresh, err := readBatch(c.w.queryWithMode(ctx, "app-a", "", c.source, query, nil, 1, 10, c.first.ExecutionMode))
+		if err != nil || expectPage(fresh, "", "2", 1, false) != nil {
+			return fmt.Errorf("changed row scope not applied to fresh query")
+		}
+	}
+	fmt.Fprintf(out, "PASS changed row filters invalidate %d old continuations and restrict fresh queries\n", len(open))
 	return nil
 }

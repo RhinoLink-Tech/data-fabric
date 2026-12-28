@@ -36,8 +36,9 @@ func (tc *TablePolicyController) Get(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{
-		"status": tc.manager.Status(),
-		"policy": tc.manager.CurrentSnapshot().Config,
+		"status":           tc.manager.Status(),
+		"policy":           tc.manager.CurrentSnapshot().Config,
+		"rowFilterSources": security.RowFilterSources(),
 	})
 }
 
@@ -111,7 +112,7 @@ func (tc *TablePolicyController) Validate(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_POLICY_REQUEST", "message": "Request body must contain a valid policy object."})
 		return
 	}
-	if err := tc.manager.Validate(req.Policy); err != nil {
+	if err := tc.manager.ValidateContext(c.Request.Context(), req.Policy); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "TABLE_POLICY_INVALID", "message": safePolicyValidationError(err)})
 		return
 	}

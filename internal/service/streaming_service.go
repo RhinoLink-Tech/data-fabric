@@ -56,6 +56,7 @@ type StreamingSession struct {
 	DataSourceID     string
 	SQL              string
 	Tables           []sqlanalysis.TableReference
+	rowGuard         security.RowGuard
 	Type             int
 	BatchSize        int
 	CountMode        model.QueryCountMode
@@ -214,6 +215,7 @@ type ActiveStream struct {
 	querySQL         string
 	Columns          []model.ColumnInfo
 	Tables           []sqlanalysis.TableReference
+	rowGuard         security.RowGuard
 	StartedAt        time.Time
 	Deadline         time.Time
 	LastActivityAt   time.Time
@@ -354,7 +356,7 @@ func (ss *streamingService) executeStreamQuery(ctx context.Context, caller *secu
 	if err != nil {
 		return "", 0, err
 	}
-	req.Parameters = parameters
+	requestCtx = ss.tableAuthorizer.PinRequest(requestCtx)
 
 	dataSource, err := ss.datasourceRepo.GetByID(requestCtx, req.DataSourceID)
 	if err != nil {
@@ -383,7 +385,8 @@ func (ss *streamingService) executeStreamQuery(ctx context.Context, caller *secu
 			return "", 0, fmt.Errorf("SQL validation failed: %w", err)
 		}
 		auditlog.AddTableReferences(requestCtx, analysis.Tables)
-		if err := ss.tableAuthorizer.AuthorizeAnalysis(requestCtx, caller, dataSource, analysis, security.TablePermissionRead); err != nil {
+		querySQL, parameters, err = ss.tableAuthorizer.PlanRead(requestCtx, caller, dataSource, analysis, querySQL, parameters)
+		if err != nil {
 			return "", 0, err
 		}
 		tables = analysis.Tables
@@ -459,7 +462,7 @@ func (ss *streamingService) executeStreamQuery(ctx context.Context, caller *secu
 		return "", 0, fmt.Errorf("failed to get connection: %w", err)
 	}
 
-	rows, err := db.QueryContext(streamCtx, querySQL, req.Parameters...)
+	rows, err := db.QueryContext(streamCtx, querySQL, parameters...)
 	if err != nil {
 		if requestCtx.Err() != nil {
 			return "", 0, requestCtx.Err()
@@ -484,6 +487,7 @@ func (ss *streamingService) executeStreamQuery(ctx context.Context, caller *secu
 		DatabaseType:     dataSource.Type,
 		Rows:             rows,
 		querySQL:         querySQL,
+		rowGuard:         ss.tableAuthorizer.RowGuard(requestCtx, dataSource, caller),
 		Columns:          columnInfo,
 		Tables:           append([]sqlanalysis.TableReference(nil), tables...),
 		StartedAt:        time.Now(),
@@ -499,7 +503,7 @@ func (ss *streamingService) executeStreamQuery(ctx context.Context, caller *secu
 
 	var totalCount int64
 	if countMode != model.QueryCountNone {
-		totalCount, err = ss.getRowCount(requestCtx, db, querySQL, req.Parameters...)
+		totalCount, err = ss.getRowCount(requestCtx, db, querySQL, parameters...)
 		if err != nil {
 			_ = ss.CloseStream(streamID)
 			if requestCtx.Err() != nil {
@@ -1233,6 +1237,7 @@ func (ss *streamingService) FetchWithStreaming(ctx context.Context, caller *secu
 	if active, ok := ss.activeStreams[streamID]; ok {
 		session.Tables = append([]sqlanalysis.TableReference(nil), active.Tables...)
 		session.SQL = active.querySQL
+		session.rowGuard = active.rowGuard
 	}
 	ss.streamsMutex.RUnlock()
 
@@ -1387,7 +1392,7 @@ func (ss *streamingService) FetchNextBatchWithStreaming(ctx context.Context, cal
 		ss.invalidateSessionStream(session)
 		return nil, err
 	}
-	if err := reauthorizeSavedQuery(ctx, caller, datasource, ss.tableAuthorizer, ss.sqlValidator, session.SQL, session.Tables); err != nil {
+	if err := reauthorizeSavedQuery(ctx, caller, datasource, ss.tableAuthorizer, ss.sqlValidator, session.SQL, session.Tables, session.rowGuard); err != nil {
 		if session.budget.expired(time.Now()) {
 			ss.discardBudgetSession(session)
 			return nil, ErrQueryDurationLimitExceeded

@@ -184,7 +184,7 @@ func (m *MCPServer) registerTools() {
 	// column names and types before executing).
 	if m.tableDescriber != nil {
 		describeTableTool := mcp.NewTool("describe_table",
-			mcp.WithDescription("Get one table's schema, keys and indexes. Use list_tables first and pass schema for repeated names. When readable_columns is present, select explicit columns only from that list. An empty list means no visible column is granted for reading. Queries are authorized separately."),
+			mcp.WithDescription("Get one table's schema, keys and indexes. Use list_tables first and pass schema for repeated names. When readable_columns is present, select explicit columns only from that list. An empty list means no visible column is granted for reading. If row_filter_enforced is true, the gateway adds filters. Select explicit columns from one table or COUNT(column), with optional bound equality predicates and one sort column. Use batch_size for paging, omit SQL LIMIT. Queries are authorized separately."),
 			mcp.WithString("datasource_id", mcp.Required(), mcp.Description("The ID of the data source holding the table")),
 			mcp.WithString("table_name", mcp.Required(), mcp.Description("The name of the table to describe")),
 			mcp.WithString("schema", mcp.Description("Optional schema name when the data source contains tables with the same name in multiple schemas")))
@@ -1089,6 +1089,9 @@ func (m *MCPServer) handleDescribeTable(ctx context.Context, request mcp.CallToo
 	}
 	if readableColumns != nil {
 		response["readable_columns"] = readableColumns
+		if len(readableColumns) > 0 && m.tableAuthorizer.HasRowRules(ctx, datasourceID) {
+			response["row_filter_enforced"] = true
+		}
 	}
 
 	jsonResp, err := json.Marshal(response)

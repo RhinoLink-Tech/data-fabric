@@ -99,6 +99,19 @@ func (env *Environment) ProvisionEnterpriseRows(ctx context.Context) (map[string
 		}
 		policy.DataSources[created.ID] = security.DataSourceTablePolicy{Rules: rules}
 	}
+	// Same connection, two principals, no native row policy. Only the
+	// schema differs between the two ordinary sample databases.
+	for _, kind := range []string{"postgresql", "mysql"} {
+		source := env.Sources[kind]
+		scope := []security.TableScope{{Schema: source.Schema, Table: "orders", Columns: []string{"id"}}}
+		grant := func(actor, status string) security.TableAccessRule {
+			return security.TableAccessRule{UserID: actor, TenantID: "tenant-a", Read: scope, Metadata: scope,
+				Filters: []security.RowFilter{{Column: "status", From: "fixed", Value: status}}}
+		}
+		policy.DataSources[source.ID] = security.DataSourceTablePolicy{
+			RowRules: []security.TableAccessRule{grant("app-a", "shipped"), grant("app-b", "new")},
+		}
+	}
 	if err := env.publishReferencePolicy(ctx, policy, ""); err != nil {
 		return nil, fmt.Errorf("activate enterprise source grants: %w", err)
 	}
@@ -126,5 +139,28 @@ func (env *Environment) WithdrawEnterpriseEast(ctx context.Context, source Sourc
 	}
 	p.Rules = p.Rules[1:]
 	head.Policy.DataSources[source.ID] = p
+	return env.publishReferencePolicy(ctx, head.Policy, head.Status.Revision)
+}
+
+// ChangeGatewayRows replaces only the row predicate. Identity, table and column
+// permissions stay identical, so an old cursor must still be discarded.
+func (env *Environment) ChangeGatewayRows(ctx context.Context) error {
+	if env == nil || env.stack == nil || !env.stack.noPull {
+		return fmt.Errorf("requires disposable reference stack")
+	}
+	var head struct {
+		Status security.TablePolicyStatus
+		Policy security.TableAuthorizationConfig
+	}
+	if err := env.policyAdminRequest(ctx, "rest-a", http.MethodGet, "/internal/table-policy", nil, &head); err != nil {
+		return err
+	}
+	for _, kind := range []string{"postgresql", "mysql"} {
+		rules := head.Policy.DataSources[env.Sources[kind].ID].RowRules
+		if len(rules) != 2 || rules[0].UserID != "app-a" || len(rules[0].Filters) != 1 || rules[0].Filters[0].Value != "shipped" {
+			return fmt.Errorf("unexpected gateway row grant")
+		}
+		rules[0].Filters[0].Value = "new"
+	}
 	return env.publishReferencePolicy(ctx, head.Policy, head.Status.Revision)
 }

@@ -25,6 +25,29 @@ class SQLTranslationRegressionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.contract = (REPO_ROOT / "SQL_TRANSLATION_FEATURES.md").read_text(encoding="utf-8")
 
+    def test_reconstructible_row_select_plans(self):
+        for dialect, bind in [("postgresql", "$1"), ("mysql", "?")]:
+            sql = f"SELECT id FROM sales.orders WHERE status = {bind} ORDER BY id DESC"
+            self.assertEqual(analyze_sql(sql, dialect)["row_select"], {
+                "columns": ["id"], "equals": ["status"], "order": "id", "desc": True,
+            })
+            count = analyze_sql("SELECT COUNT(id) AS n FROM orders", dialect)
+            self.assertEqual(count["row_select"], {"columns": ["id"], "count": True, "alias": "n", "equals": []})
+
+    def test_row_plan_rejects_unrepresented_clauses(self):
+        for sql in [
+            "SELECT * FROM orders", "SELECT DISTINCT id FROM orders",
+            "SELECT id FROM orders WHERE status = 'new'", "SELECT id FROM orders WHERE id = $2",
+            "SELECT id FROM orders WHERE id = $1 OR id = $2", "SELECT id FROM orders LIMIT 5",
+            "SELECT id FROM orders ORDER BY -id", "SELECT COUNT(DISTINCT id) FROM orders",
+            "SELECT id FROM orders UNION SELECT id FROM orders",
+            "SELECT a.id FROM orders a JOIN orders b ON a.id = b.id",
+            "WITH t AS (SELECT id FROM orders) SELECT id FROM t",
+            "SELECT id FROM orders WHERE id IN (SELECT id FROM orders)",
+        ]:
+            with self.subTest(sql=sql):
+                self.assertNotIn("row_select", analyze_sql(sql, "postgresql"))
+
     def test_skill_conversion_examples_match_pinned_translator(self):
         text = (REPO_ROOT / "skills/data-fabric-query/references/sql-and-examples.md").read_text(encoding="utf-8")
         section = text.split("## Convert SQL text only", 1)[1].split("## Choose the source's supported SQL", 1)[0]

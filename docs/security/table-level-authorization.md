@@ -1,4 +1,4 @@
-# Table and Column Authorization
+# Table, Column and Row Authorization
 
 Table and column-level authorization adds optional read and metadata permissions inside an already-authorized data source. Data-source ownership and tenant checks still run first. The feature is disabled by default.
 
@@ -50,6 +50,76 @@ Column rules apply to top-level physical columns. Fields inside a JSON or struct
 - `columns` inside a `metadata` scope filters `describe_table`; hidden names are also removed from primary-key and index column lists; index names are withheld because they are arbitrary and may embed hidden names. Foreign keys and arbitrary table properties are omitted when column filtering applies because they may reveal hidden column names or remote schema details.
 
 A data source with no policy, or a table that matches no caller rule, is denied while authorization is enabled. A request referencing multiple tables must be authorized for every physical table.
+
+## Gateway row rules for PostgreSQL and MySQL
+
+Use a registered read-only source with a trusted schema. The gateway can
+apply a common policy to PostgreSQL and MySQL without a separate database
+login for each user. Database privileges and native row security continue to
+apply. Anyone who can query the database directly is outside the gateway
+boundary. Restrict source credentials, source administration and network
+access accordingly.
+
+~~~yaml
+table_authorization:
+  enabled: true
+  data_sources:
+    registered-source-id:
+      row_rules:
+        - tenant_id: tenant-a
+          user_id: agent-a
+          read:
+            - schema: sales
+              table: orders
+              columns: [id, status]
+          metadata:
+            - schema: sales
+              table: orders
+              columns: [id, status]
+          filters:
+            - {column: tenant_key, from: tenant_id}
+            - {column: owner_key, from: user_id}
+            - {column: region, from: fixed, value: east}
+~~~
+
+- Each rule requires an exact tenant and subject, one schema and table, an
+  explicit read column list and 1–8 equalities combined with AND. Metadata
+  is optional and limited to the same table. A given tenant, user and table
+  can appear only once. Use lowercase ASCII identifiers up to 63 bytes,
+  starting with a letter or underscore. Catalog names and wildcards are
+  unsupported. Use text keys with consistent encoding and normalized values.
+- The authenticated subject and tenant must match the rule. The gateway
+  binds those matched values or a configured fixed string as driver
+  parameters. Guest SQL cannot supply the policy values. A fixed value is
+  visible to policy administrators and retained in versions. Avoid secrets.
+  The database account must be able to read the filter columns. The Agent
+  does not need to see them or be able to select them.
+- Use a dedicated source policy. Do not mix `row_rules` with `rules` or
+  administrator override on that source. Older readers see no ordinary
+  grant. Upgrade all gateways and the pinned SQLGlot script together before
+  enabling row rules. Managed validation checks the registered type and
+  tenant for new grants. It does not inspect the actual database schema or
+  prove that the chosen field represents the intended business boundary.
+- After ordinary source, table and column checks, the gateway builds a new
+  statement from a restricted AST plan. It supports one table, explicit
+  columns or a single `COUNT(column)`, optional equality predicates on
+  readable columns with positional parameters joined by AND, and one
+  column for sorting non-aggregate queries. Use `$1`, `$2` in PostgreSQL
+  and `?` in MySQL. Use request batch size for paging. Unsupported source
+  types, missing plans, literals in WHERE, joins, nested statements, CTEs,
+  SELECT *, SQL LIMIT and set operations fail closed for row-protected reads.
+- The same filtered statement and arguments drive result counts, pages
+  and streams. Changes to row grants on that source invalidate existing
+  continuations after policy propagation, including unaffected users on
+  that source. A request already started can finish with its pinned policy.
+  A new request is required to observe a changed policy.
+- With visible and readable columns, MCP `describe_table` includes
+  `row_filter_enforced: true` for gateway row rules. This is a capability
+  hint for the current caller. Only authorized metadata is returned.
+  A missing hint says nothing about independent database-native security.
+
+See the [two-connector acceptance run](../../examples/enterprise-row-security/README.md#gateway-filters-on-a-shared-source)
+for the test data, expected IDs and scope-change checks.
 
 ## SQL resolution
 

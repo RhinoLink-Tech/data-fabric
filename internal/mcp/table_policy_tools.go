@@ -108,7 +108,7 @@ func (m *MCPServer) handleValidateTablePolicy(ctx context.Context, request mcp.C
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	if err := m.tablePolicyManager.Validate(policy); err != nil {
+	if err := m.tablePolicyManager.ValidateContext(ctx, policy); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	return mcpTablePolicyJSON(map[string]any{
