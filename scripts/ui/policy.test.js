@@ -67,12 +67,12 @@ async function setup(options = {}) {
   const fetch = async (url, req = {}) => {
     calls.push({ url, method: req.method || "GET", body: req.body ? JSON.parse(req.body) : null, token: req.headers.Authorization });
     if (url === "/internal/table-policy") {
-      const body = { status: { revision: String(revision), fresh }, policy: structuredClone(policy) };
+      const body = { status: { revision: String(revision), fresh }, policy: structuredClone(policy), rowFilterSources: options.rowSources };
       if (policyGate) await policyGate;
       return options.denied ? reply({ code: "FORBIDDEN" }, 403) : reply(body);
     }
     if (url.startsWith("/api/v1/datasources")) return reply({ success: true, data: { total: 2, dataSources: [
-      { id: "source-a", name: "订单库" }, { id: "source-b", name: "客户库" },
+      { id: "source-a", name: "订单库", type: "mysql" }, { id: "source-b", name: "客户库", type: "trino" },
     ] } });
     if (url.startsWith("/internal/table-policy/publications")) {
       if (historyGate) return reply(await historyGate);
@@ -392,4 +392,71 @@ test("a data-source shortcut filters the rules and prefills a new rule", async (
   a.$("policyFilter").value = "";
   a.$("policyFilter").dispatch("change"); await a.flush();
   assert.equal(a.$("policyRows").children.length, 3);
+});
+
+const rowSources = ["postgresql", "mysql"];
+async function draftRows(a, sourceID = "source-c") {
+  await a.load(); await a.click("policyAdd"); await a.input("policySourceID", sourceID);
+  await a.input("policyUserID", "agent-a"); await a.input("policyTenantID", "team-a");
+  await a.click("policyAddRead");
+  const read = a.scope("read");
+  read.schema.value = "sales"; read.table.value = "orders"; read.columns.value = "id";
+  await a.click("policyAddFilter");
+  a.$("policyFilters").children[0].children[0].children[1].value = "tenant_id";
+}
+
+test("row conditions survive draft, review, publish, edit and withdrawal", async () => {
+  const a = await setup({ rowSources }); await draftRows(a);
+  assert.equal(a.$("policyRowSection").hidden, false);
+  await a.click("policyAddFilter");
+  const fixed = a.$("policyFilters").children[1].children;
+  fixed[0].children[1].value = "region";
+  fixed[1].children[1].value = "fixed"; fixed[1].children[1].dispatch("change");
+  fixed[2].children[1].value = "east";
+  a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  assert.equal(a.$("policyRuleDialog").open, false);
+  await a.click("policyValidate");
+  assert.match(a.$("policyPreviewSummary").textContent, /1 条行权限/);
+  const next = a.calls.find((r) => r.url.endsWith("/validate")).body.policy.data_sources["source-c"];
+  assert.equal(next.rules, undefined);
+  assert.deepEqual(next.row_rules[0].filters, [{ column: "tenant_id", from: "tenant_id" }, { column: "region", from: "fixed", value: "east" }]);
+  await a.click("policyPublish");
+  assert.deepEqual(a.policy().data_sources["source-c"], next);
+  const row = a.$("policyRows").children.at(-1);
+  assert.match(row.children[2].children[2].textContent, /region.*east/);
+  const buttons = row.children[4].children[0].children;
+  buttons[0].dispatch("click"); await a.flush();
+  assert.equal(a.$("policyFilters").children[1].children[2].children[1].value, "east");
+  for (const f of [...a.$("policyFilters").children]) f.children[3].dispatch("click");
+  a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  assert.match(a.$("policyRuleError").textContent, /不能直接取消/);
+  await a.click("policyRuleCancel"); buttons[1].dispatch("click"); await a.flush();
+  await a.click("policyValidate");
+  const removed = a.calls.filter((r) => r.url.endsWith("/validate")).at(-1).body.policy.data_sources["source-c"];
+  assert.deepEqual(removed.row_rules, []); assert.equal(removed.rules, undefined);
+});
+
+test("blocks an ambiguous row rule and a missing tenant locally", async () => {
+  const a = await setup({ rowSources }); await draftRows(a, "source-a");
+  a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  assert.match(a.$("policyRuleError").textContent, /不能混用/);
+  await a.input("policySourceID", "source-c"); await a.input("policyTenantID", "");
+  a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  assert.match(a.$("policyRuleError").textContent, /同时填写/);
+  await a.input("policyTenantID", "team-a"); a.scope("read").mode.value = "all";
+  a.$("policyRuleForm").dispatch("submit"); await a.flush();
+  assert.match(a.$("policyRuleError").textContent, /明确列出字段/);
+  assert.equal(a.calls.some((r) => r.method === "POST"), false);
+  await a.input("bearerToken", "other");
+  assert.equal(a.$("policyFilters").children.length, 0);
+});
+
+test("only enables row rules on supporting gateways and registered connector families", async () => {
+  const a = await setup(); await a.load(); await a.click("policyAdd");
+  assert.equal(a.$("policyRowSection").hidden, true);
+  const b = await setup({ rowSources }); await b.load(); await b.click("policyAdd");
+  await b.input("policySourceID", "source-b");
+  assert.equal(b.$("policyAddFilter").disabled, true);
+  await b.input("policySourceID", "source-a");
+  assert.equal(b.$("policyAddFilter").disabled, false);
 });
