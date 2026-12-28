@@ -7,7 +7,7 @@
     current: null, draft: null, revision: "", fresh: false, token: "",
     generation: 0, operation: 0, loading: false, busy: false, uncertain: false,
     sourceNames: new Map(), filter: "", editing: null, scopes: { read: [], metadata: [] },
-    preview: "", previewGeneration: 0,
+    preview: "", previewGeneration: 0, historyRequest: null,
   };
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
@@ -15,6 +15,7 @@
   const $text = (id, value) => { $(id).textContent = value; };
   const changed = () => state.current && state.draft && JSON.stringify(state.current) !== JSON.stringify(state.draft);
   const usable = () => Boolean(state.current && state.fresh && !state.loading && !state.busy && !state.uncertain && state.token === currentToken());
+  const previewMatches = () => state.preview && state.previewGeneration === state.generation && JSON.stringify(state.draft) === state.preview;
   function notice(message, kind) {
     const box = $("policyNotice"); box.textContent = message || "";
     box.className = "notice" + (kind ? " " + kind : ""); box.hidden = !message;
@@ -110,7 +111,7 @@
     formError(""); previewError("");
   }
   function clearState() {
-    state.generation++; state.operation++;
+    state.generation++; state.operation++; state.historyRequest = null;
     state.current = null; state.draft = null; state.revision = ""; state.fresh = false;
     state.token = ""; state.loading = false; state.busy = false; state.uncertain = false;
     state.sourceNames.clear(); state.filter = ""; state.editing = null; state.preview = "";
@@ -145,11 +146,12 @@
     $("policyAdd").disabled = !valid;
     $("policyEmptyAdd").disabled = !valid;
     $("policyReload").disabled = state.loading || state.busy;
-    $("policyHistoryReload").disabled = !has || state.loading || state.busy || state.token !== currentToken();
+    $("policyHistoryReload").disabled = !has || state.loading || state.busy || state.historyRequest !== null || state.token !== currentToken();
     $("policyStatusBar").hidden = !has;
     $("policyActions").hidden = !dirty;
     $("policyDiscard").disabled = !dirty || state.loading || state.busy;
     $("policyValidate").disabled = !dirty || !valid;
+    $("policyPublish").disabled = !valid || !previewMatches();
     $("policyDraft").hidden = !dirty;
     $("policyRows").replaceChildren();
     $("policyTableWrap").hidden = true; $("policyEmpty").hidden = true; $("policyScrollHint").hidden = true;
@@ -206,10 +208,14 @@
   }
   async function loadHistory(generation, token) {
     if (!state.current || token !== currentToken()) return;
+    // Refreshes can overlap within one generation. Only the newest owns this view.
+    const request = Symbol("history");
+    state.historyRequest = request;
+    const isCurrent = () => request === state.historyRequest && generation === state.generation && token === currentToken();
     $("policyHistoryReload").disabled = true;
     try {
       const result = await api("/internal/table-policy/publications?limit=20", {}, token);
-      if (generation !== state.generation || token !== currentToken()) return;
+      if (!isCurrent()) return;
       if (!result || !Array.isArray(result.publications)) throw new Error("bad response");
       const rows = $("policyHistoryRows"); rows.replaceChildren();
       for (const record of result.publications) {
@@ -224,10 +230,10 @@
       $("policyHistoryMessage").hidden = Boolean(result.publications.length);
       $text("policyHistoryMessage", "暂无发布记录。");
     } catch (_) {
-      if (generation !== state.generation || token !== currentToken()) return;
+      if (!isCurrent()) return;
       $("policyHistoryWrap").hidden = true; $("policyHistoryMessage").hidden = false;
       $text("policyHistoryMessage", "暂时无法读取发布记录，请检查管理员权限和服务状态。");
-    } finally { if (generation === state.generation) render(); }
+    } finally { if (isCurrent()) { state.historyRequest = null; render(); } }
   }
   async function loadSources(generation, token) {
     try {
@@ -252,7 +258,7 @@
     if (confirmDiscard && changed() && !window.confirm("重新读取会放弃当前未发布的草稿。确定继续吗？")) return;
     const token = currentToken();
     if (!token) { notice("请先填写管理员 Bearer JWT，再读取策略。", "error"); return; }
-    state.generation++; state.operation++;
+    state.generation++; state.operation++; state.historyRequest = null;
     const generation = state.generation;
     state.current = null; state.draft = null; state.revision = ""; state.fresh = false;
     state.uncertain = false; state.sourceNames.clear(); state.token = token; state.loading = true;
@@ -419,12 +425,12 @@
     } finally { if (generation === state.generation && operation === state.operation) { state.busy = false; render(); } }
   }
   async function publishDraft() {
-    if (!usable() || !state.preview || state.previewGeneration !== state.generation || JSON.stringify(state.draft) !== state.preview) {
+    if (!usable() || !previewMatches()) {
       previewError("草稿或登录状态已变化，请重新校验。"); return;
     }
     const token = state.token; const generation = state.generation; const operation = ++state.operation;
     const revision = state.revision; const draft = state.preview;
-    state.busy = true; $("policyPublish").disabled = true; previewError("");
+    state.busy = true; render(); previewError("");
     try {
       const latest = await api("/internal/table-policy", {}, token);
       if (generation !== state.generation || operation !== state.operation || token !== currentToken()) return;
@@ -449,7 +455,6 @@
       previewError((error.message || "发布结果无法确认。") + " 请复制草稿后重新读取，确认最新版本再操作。");
     } finally {
       if (generation === state.generation && operation === state.operation) { state.busy = false; render(); }
-      $("policyPublish").disabled = false;
     }
   }
   function keyboardTabs(event) {
