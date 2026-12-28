@@ -2,9 +2,9 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Proposed for review. An isolated review store is under test. No gateway grants, startup migrations, routes or client support are enabled. |
+| Status | Proposed for review. The standalone package implements independent review, activation and lease validation. Gateway integration is a separate change. |
 | Tracking | [#963](https://github.com/RhinoLink-Tech/data-fabric/issues/963) under [#957](https://github.com/RhinoLink-Tech/data-fabric/issues/957), release checks in [#975](https://github.com/RhinoLink-Tech/data-fabric/issues/975) |
-| Prerequisite | [#962](https://github.com/RhinoLink-Tech/data-fabric/issues/962) must establish an independently verifiable PostgreSQL row boundary. |
+| Prerequisite | [#962](https://github.com/RhinoLink-Tech/data-fabric/issues/962) must establish an independently verifiable row boundary for each supported connector. |
 | Baseline | `0a140514b590e02fbe8be77c0844216663a8a07a` |
 
 ## Problem and existing boundaries
@@ -34,9 +34,20 @@ The baseline offers three useful mechanisms with different limits.
 
 The [review store](../../internal/security/approval/store.go) handles
 submission, independent review, inspection and withdrawal before publication.
-Its only successful approval state is `approved_pending_publication`.
-No data-serving code consumes that state. It cannot be used to open a
-source, generate credentials, approve a query or extend a cursor.
+Review stops at `approved_pending_publication`. Only a separate activation
+by the bound reviewer, with current execution evidence and an open time
+window, can create an eligible lease. A pending approval never permits a read.
+The standalone package has no public endpoints. See [lease checks](../../internal/security/approval/lease.go).
+
+On every check, resolve the authenticated beneficiary against the actual
+metadata primary. Verify the exact subject, resource and binding generations,
+active slot, activation event and database time. Revalidate before releasing
+a buffered page. A lease carries its request ID and version for fencing
+continuations. A revoked and subsequently reissued grant cannot resume an
+old result. An observed expiry is journaled before the slot can be reused.
+Keep the enforced deadline distinct from its potentially later observation.
+The package relies on the caller to confirm the real execution boundary.
+It does not grant authority to an HTTP client to set readiness or versions.
 The state machine below describes the proposed full deployment.
 
 The [request types](../../internal/security/approval/request.go) use exact

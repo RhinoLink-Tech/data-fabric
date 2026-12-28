@@ -1,5 +1,6 @@
 // Package approval records immutable access requests and the independent
-// review of each request. No state in this package grants data access.
+// review of each request. An active lease is only one requirement for a read.
+// Gateways must also enforce the exact policy and underlying source boundary.
 package approval
 
 import (
@@ -29,6 +30,8 @@ const (
 	Rejected                   State = "rejected"
 	Withdrawn                  State = "withdrawn"
 	Expired                    State = "expired"
+	Active                     State = "active"
+	Revoked                    State = "revoked"
 )
 
 // Target identifies an exact registered binding. RowScope is a server-known
@@ -68,6 +71,10 @@ type Authority struct {
 	Versions               Versions
 	Allowed                Columns
 	ReviewSeconds          int64
+	// The resolver supplies these after verifying current execution bindings.
+	// They are never accepted from the party submitting a proposal.
+	ExecutionReady bool
+	BoundReviewer  string
 }
 
 // Resolve must derive the authenticated actor from ctx and lock/recheck the
@@ -141,6 +148,6 @@ func (a Authority) requester() string {
 }
 
 func (a Authority) canReview(r Request) bool {
-	return a.Actor != r.Requester && a.Actor != r.Proposal.Target.Subject &&
+	return (a.BoundReviewer == "" || a.Actor == a.BoundReviewer) && a.Actor != r.Requester && a.Actor != r.Proposal.Target.Subject &&
 		a.Actor != a.Sponsor && a.ReviewSeconds >= r.Proposal.ExpiresAt-r.Proposal.ValidFrom
 }
