@@ -37,7 +37,18 @@ Use one rule per tenant, user and table. A source cannot combine row rules with 
 
 The preview supports single-table projections, a single `COUNT(column)`, bound equality predicates and single-column sorting. Use the request batch size for paging. Joins, subqueries, wildcards and SQL LIMIT are rejected on these sources.
 
-Source and database privileges remain separate. Department administration, approvals and expiring grants are outside this page. Publication history covers policy changes; access events remain in the existing audit interface. Changing the token or refreshing the page clears in-memory policies and drafts.
+Source and database privileges remain separate. Department administration is outside this page. Publication history covers policy changes. Access events remain in the existing audit interface. Changing the token or refreshing the page clears in-memory policies and drafts.
+
+## Request temporary access for a member or an agent (preview)
+
+Use a compatible gateway with authentication, read-only enforcement, managed table policies and `security.enable_access_approvals` enabled on each node. Approvals default to off. Start with a dedicated PostgreSQL or MySQL test source. Remove any existing direct grants and administrator overrides first and verify that all nodes have synchronized.
+
+1. As an administrator, configure the tenant, beneficiary, table, allowed columns and row filters. Select the approval checkbox and specify a scope name, subject version, duration limit and independent reviewer. Members request their own access. Assign a separate sponsor to request access for an application. Validate and publish the template.
+2. As the assigned `access_requester`, open **访问申请**. Select only the columns needed, for example the order ID from a template allowing ID and amount. Enter the purpose and duration. The UI starts the clock on submission, including time spent awaiting review.
+3. As the assigned `access_reviewer`, check the beneficiary, columns, row scope and time window. Choose **批准申请** to approve. Reads remain blocked until the same reviewer chooses **确认生效**. Self-review and approval by administrator role alone are unavailable.
+4. Query with the beneficiary's own credentials. The requester can withdraw before activation. Either party can revoke active access. After expiry or revocation, verify fresh reads, continuations and schema discovery. Previously delivered results cannot be recalled.
+
+Each tenant and beneficiary can have one binding per source. Changing the source's templates invalidates its existing temporary grants. Removing the last binding keeps the source closed with an empty approval scope. The page shows assigned templates and the current request. Review full event history separately.
 
 ## Complete the first authorized query
 

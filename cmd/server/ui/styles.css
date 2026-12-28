@@ -972,3 +972,59 @@ input:focus,select:focus,textarea:focus {
     grid-template-columns:1fr
   }
 }
+
+.approval-settings { margin-top:12px }
+.approval-settings .form-grid { margin-top:14px }
+.approval-switch,.access-check {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  color:var(--text);
+  font-size:13px;
+  cursor:pointer
+}
+.approval-switch input,.access-check input {
+  width:16px;
+  height:16px;
+  min-height:16px;
+  margin:0;
+  accent-color:var(--blue)
+}
+.access-item {
+  display:flex;
+  justify-content:space-between;
+  gap:20px;
+  padding:20px 24px;
+  border-top:1px solid var(--line)
+}
+.access-info { min-width:0; overflow-wrap:anywhere }
+.access-info h3 { margin:0 0 9px; font-size:15px }
+.access-info p { margin:4px 0; font-size:13px; line-height:1.55 }
+.access-info .source-detail { font-size:12px; color:var(--muted) }
+.access-tools {
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  align-items:center;
+  justify-content:flex-end;
+  align-content:flex-start;
+  flex-shrink:0
+}
+.access-fields {
+  min-width:0;
+  padding:12px 14px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  margin:12px 0
+}
+.access-fields legend { padding:0 4px; font-size:13px; font-weight:600 }
+.access-fields div { display:flex; flex-wrap:wrap; gap:12px }
+.access-check span { overflow-wrap:anywhere }
+#accessDialog .field { margin-top:12px }
+#accessTarget { overflow-wrap:anywhere }
+@media(max-width:760px) {
+  .management-tabs { gap:16px }
+  .access-item { flex-direction:column; gap:10px; padding:16px }
+  .access-tools { justify-content:flex-start }
+  .access-tools .button { min-height:40px }
+}

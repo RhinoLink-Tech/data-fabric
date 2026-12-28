@@ -6,7 +6,7 @@
   const state = {
     current: null, draft: null, revision: "", fresh: false, token: "",
     generation: 0, operation: 0, loading: false, busy: false, uncertain: false,
-    sourceNames: new Map(), sourceTypes: new Map(), rowSources: [], filters: [], filter: "", editing: null, scopes: { read: [], metadata: [] },
+    canApprove: false, sourceNames: new Map(), sourceTypes: new Map(), rowSources: [], filters: [], filter: "", editing: null, scopes: { read: [], metadata: [] },
     preview: "", previewGeneration: 0, historyRequest: null,
   };
   const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -44,7 +44,47 @@
   function sourceLabel(id) { return state.sourceNames.get(id) || id; }
   function isObject(value) { return value !== null && typeof value === "object" && !Array.isArray(value); }
   const filterLabels = { tenant_id: "当前租户 ID", user_id: "当前用户 ID", fixed: "固定值" };
-  function rulesOf(source) { return source && (source.row_rules?.length ? source.row_rules : source.rules) || []; }
+  function rulesOf(source) {
+    if (source?.approval) return source.approval.bindings.map((b) => b.rule);
+    return source && (source.row_rules?.length ? source.row_rules : source.rules) || [];
+  }
+  function removeEntry(source, index) {
+    if (source.approval) return source.approval.bindings.splice(index, 1)[0].rule;
+    return rulesOf(source).splice(index, 1)[0];
+  }
+  function approvalFields() {
+    $("approvalFields").hidden = !$("approvalRequired").checked;
+    $("approvalSponsorField").hidden = $("approvalKind").value !== "application";
+  }
+  function resetApproval(binding) {
+    $("approvalSettings").hidden = !state.canApprove;
+    $("approvalRequired").checked = Boolean(binding);
+    $("approvalRequired").disabled = Boolean(binding);
+    $("approvalKind").value = binding?.kind || "application";
+    $("approvalReviewer").value = binding?.reviewer || "";
+    $("approvalSponsor").value = binding?.sponsor || "";
+    $("approvalName").value = binding?.name || "";
+    $("approvalSeconds").value = String(binding?.max_seconds || 3600);
+    $("approvalVersion").value = String(binding?.subject_version || 1);
+    approvalFields();
+  }
+  function collectBinding(rule) {
+    const kind = $("approvalKind").value, reviewer = $("approvalReviewer").value.trim();
+    const sponsor = $("approvalSponsor").value.trim(), name = $("approvalName").value.trim();
+    const seconds = Number($("approvalSeconds").value), version = Number($("approvalVersion").value);
+    const key = (v) => /^[a-zA-Z0-9][a-zA-Z0-9_|@.:-]{0,254}$/.test(v);
+    if (!rule.filters?.length) throw new Error("审批范围需要明确的行条件。");
+    if (!key(name) || !key(reviewer) || reviewer === rule.user_id ||
+      (kind === "application" && (!key(sponsor) || sponsor === reviewer || sponsor === rule.user_id))) {
+      throw new Error("请填写范围标识，并分别指定授权对象、申请人和独立审批人。");
+    }
+    if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 86400 || !Number.isSafeInteger(version) || version < 1) {
+      throw new Error("时限为 1 至 86400 秒，主体版本为正整数。");
+    }
+    const b = { name, kind, reviewer, max_seconds: seconds, subject_version: version, rule };
+    if (kind === "application") b.sponsor = sponsor;
+    return b;
+  }
   function rowHint() {
     const id = $("policySourceID").value.trim();
     const type = state.sourceTypes.get(id);
@@ -119,6 +159,10 @@
     return Object.values(sourceMap(policy)).every((source) =>
       isObject(source) &&
       (source.admin_override === undefined || typeof source.admin_override === "boolean") &&
+      (source.approval === undefined || (isObject(source.approval) && !source.admin_override && !source.rules?.length && !source.row_rules?.length &&
+        Array.isArray(source.approval.bindings) && source.approval.bindings.every((b) => isObject(b) && supportedRule(b.rule) &&
+          Array.isArray(b.rule.filters) && b.rule.filters.length > 0 && b.rule.filters.length <= 8 &&
+          b.rule.filters.every((f) => isObject(f) && own(filterLabels, f.from))))) &&
       (source.rules === undefined || (Array.isArray(source.rules) && source.rules.every((r) => supportedRule(r) && r.filters === undefined))) &&
       (source.row_rules === undefined || (!source.admin_override && !source.rules?.length && Array.isArray(source.row_rules) &&
         source.row_rules.every((r) => supportedRule(r) && Array.isArray(r.filters) && r.filters.length && r.filters.length <= 8 &&
@@ -151,9 +195,9 @@
     return payload && own(payload, "data") ? payload.data : payload;
   }
   function showView(tab, focus) {
-    const policy = tab === "policy";
-    $("sourcesView").hidden = policy; $("policyView").hidden = !policy;
-    for (const [id, selected] of [["sourcesTab", !policy], ["policyTab", policy]]) {
+    const policy = tab === "policy", access = tab === "access";
+    $("sourcesView").hidden = policy || access; $("policyView").hidden = !policy; $("accessView").hidden = !access;
+    for (const [id, selected] of [["sourcesTab", !policy && !access], ["policyTab", policy], ["accessTab", access]]) {
       const el = $(id);
       el.classList.toggle("is-active", selected);
       el.setAttribute("aria-selected", String(selected));
@@ -162,7 +206,12 @@
     $text("pageEyebrow", policy ? "ACCESS CONTROL" : "CONNECTIONS");
     $text("pageTitle", policy ? "权限管理" : "数据源管理");
     $text("pageDescription", policy ? "配置用户和租户的数据访问范围，校验并发布权限策略。" : "在一个页面维护连接配置，并通过 Data Fabric 现有管理 API 执行变更。");
-    if (focus) $(policy ? "policyTab" : "sourcesTab").focus();
+    if (access) {
+      $text("pageEyebrow", "TEMPORARY ACCESS"); $text("pageTitle", "访问申请");
+      $text("pageDescription", "为成员或应用申请有时限的数据访问，跟踪审批、生效和撤销状态。");
+      window.accessRequests?.load();
+    }
+    if (focus) $(access ? "accessTab" : policy ? "policyTab" : "sourcesTab").focus();
     if (policy && !state.current && currentToken()) void loadPolicy(false);
   }
   function clearDraftFields() {
@@ -178,7 +227,7 @@
     state.generation++; state.operation++; state.historyRequest = null;
     state.current = null; state.draft = null; state.revision = ""; state.fresh = false;
     state.token = ""; state.loading = false; state.busy = false; state.uncertain = false;
-    state.sourceNames.clear(); state.sourceTypes.clear(); state.rowSources = []; state.filter = ""; state.editing = null; state.preview = "";
+    state.canApprove = false; resetApproval(); state.sourceNames.clear(); state.sourceTypes.clear(); state.rowSources = []; state.filter = ""; state.editing = null; state.preview = "";
     for (const id of ["policyRuleDialog", "policyPreviewDialog"]) if ($(id).open) $(id).close();
     clearDraftFields();
     $("policyRows").replaceChildren(); $("policyHistoryRows").replaceChildren(); $("policySourceOptions").replaceChildren();
@@ -258,6 +307,11 @@
       if (source.admin_override) sourceCell.appendChild(create("span", "policy-rule-meta", "管理员覆盖已启用"));
       row.appendChild(sourceCell);
       const subject = create("td");
+      if (source.approval) {
+        const b = source.approval.bindings[index];
+        subject.appendChild(create("span", "policy-filter-text", "需审批 · " + b.name));
+        subject.appendChild(create("span", "source-detail", "审批人 " + b.reviewer + " · 最长 " + b.max_seconds + " 秒"));
+      }
       if (rule.user_id) subject.appendChild(create("span", "policy-rule-subject", "用户 · " + rule.user_id));
       if (rule.tenant_id) subject.appendChild(create("span", "policy-rule-subject", "租户 · " + rule.tenant_id));
       if (!rule.user_id && !rule.tenant_id) subject.textContent = "未指定";
@@ -344,6 +398,10 @@
       if (!/^[1-9][0-9]*$/.test(revision) || !Number.isSafeInteger(Number(revision)) || !supportedPolicy(result.policy)) {
         throw new Error("当前策略格式或版本无法在此页面安全编辑，请使用兼容的管理工具。");
       }
+      state.canApprove = result.accessApprovals === true;
+      if (!state.canApprove && Object.values(sourceMap(result.policy)).some((s) => s.approval)) {
+        throw new Error("当前节点未启用临时审批，已停止编辑。");
+      }
       state.rowSources = Array.isArray(result.rowFilterSources) ? result.rowFilterSources : [];
       if (!state.rowSources.length && Object.values(sourceMap(result.policy)).some((s) => s.row_rules?.length)) {
         throw new Error("当前服务无法编辑行权限，请检查后端版本。");
@@ -418,6 +476,7 @@
     $("policyTenantID").value = editing ? (rule.tenant_id || "") : "";
     $text("policyRuleTitle", editing ? "修改权限规则" : "添加权限规则");
     for (const kind of ["read", "metadata"]) for (const scope of (editing && rule[kind]) || []) addScope(kind, scope);
+    resetApproval(source?.approval?.bindings[index]);
     for (const f of rule?.filters || []) addFilter(f);
     rowHint();
     formError(""); $("policyRuleDialog").showModal(); $("policySourceID").focus();
@@ -459,7 +518,10 @@
     if (state.editing) {
       const existing = sourceMap(policy)[state.editing.sourceID];
       if (!rulesOf(existing)[state.editing.index]) { formError("该规则已变化，请重新读取。"); return; }
-      rule = rulesOf(existing).splice(state.editing.index, 1)[0];
+      if (existing.approval && (!state.canApprove || !$("approvalRequired").checked || sourceID !== state.editing.sourceID)) {
+        formError("已有审批范围不能转换为直接授权或移到其他数据源。"); return;
+      }
+      rule = removeEntry(existing, state.editing.index);
       if (rule.filters && !filters.length) { formError("不能直接取消已有行权限。如需撤销，请移除整条规则。"); return; }
     }
     if (user.trim()) rule.user_id = user; else delete rule.user_id;
@@ -468,21 +530,38 @@
     if (metadata.length) rule.metadata = metadata; else delete rule.metadata;
     if (!own(policy.data_sources, sourceID)) setOwn(policy.data_sources, sourceID, { rules: [] });
     const target = policy.data_sources[sourceID];
-    const key = filters.length ? "row_rules" : "rules";
-    if (filters.length && (target.admin_override || target.rules?.length) || !filters.length && target.row_rules?.length) {
-      formError("该数据源不能混用行权限与普通授权或管理员覆盖。请先处理已有规则。"); return;
-    }
-    if (filters.length) {
-      if (target.row_rules?.some((r) => r.user_id === user && r.tenant_id === tenant &&
-        r.read?.[0]?.table === read[0].table && r.read[0].schema === read[0].schema)) {
-        formError("该用户和租户在此表上已有行权限，请修改已有规则。"); return;
+    if (state.canApprove && $("approvalRequired").checked) {
+      if (target.rules?.length || target.row_rules?.length || target.admin_override) {
+        formError("审批需要独立的数据源。请先撤销已有直接授权并等待策略同步。"); return;
       }
       rule.filters = filters;
-      delete target.rules;
-    } else delete target.row_rules;
-    if (!Array.isArray(target[key])) target[key] = [];
-    if (state.editing && sourceID === state.editing.sourceID) target[key].splice(state.editing.index, 0, rule);
-    else target[key].push(rule);
+      let binding;
+      try { binding = collectBinding(rule); } catch (error) { formError(error.message); return; }
+      if (!target.approval) target.approval = { bindings: [] };
+      const bindings = target.approval.bindings;
+      if (bindings.some((b) => b.rule.user_id === user && b.rule.tenant_id === tenant)) {
+        formError("该身份在此数据源已有审批范围，请编辑原规则。"); return;
+      }
+      delete target.rules; delete target.row_rules;
+      bindings.splice(state.editing?.sourceID === sourceID ? state.editing.index : bindings.length, 0, binding);
+    } else {
+      if (target.approval) { formError("此数据源已要求审批，请启用审批并填写申请范围。"); return; }
+      const key = filters.length ? "row_rules" : "rules";
+      if (filters.length && (target.admin_override || target.rules?.length) || !filters.length && target.row_rules?.length) {
+        formError("该数据源不能混用行权限与普通授权或管理员覆盖。请先处理已有规则。"); return;
+      }
+      if (filters.length) {
+        if (target.row_rules?.some((r) => r.user_id === user && r.tenant_id === tenant &&
+          r.read?.[0]?.table === read[0].table && r.read[0].schema === read[0].schema)) {
+          formError("该用户和租户在此表上已有行权限，请修改已有规则。"); return;
+        }
+        rule.filters = filters;
+        delete target.rules;
+      } else delete target.row_rules;
+      if (!Array.isArray(target[key])) target[key] = [];
+      if (state.editing && sourceID === state.editing.sourceID) target[key].splice(state.editing.index, 0, rule);
+      else target[key].push(rule);
+    }
     state.draft = policy; state.operation++; $("policyRuleDialog").close();
     notice("修改已保存到草稿，校验并发布后才会生效。"); render();
   }
@@ -493,7 +572,7 @@
     if (!rulesOf(sourceMap(policy)[sourceID])[index]) {
       notice("该规则已变化，请重新读取策略。", "error"); return;
     }
-    rulesOf(policy.data_sources[sourceID]).splice(index, 1);
+    removeEntry(policy.data_sources[sourceID], index);
     state.draft = policy; state.operation++; notice("规则已从草稿移除，发布前不会生效。"); render();
   }
   async function validateDraft() {
@@ -558,11 +637,16 @@
   function keyboardTabs(event) {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const policy = event.key === "End" || (event.key !== "Home" && event.currentTarget.id === "sourcesTab");
-    showView(policy ? "policy" : "sources", true);
+    const tabs = ["sources", "policy", "access"];
+    const index = tabs.findIndex((name) => name + "Tab" === event.currentTarget.id);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? 2 : (index + (event.key === "ArrowRight" ? 1 : 2)) % 3;
+    showView(tabs[next], true);
   }
   $("sourcesTab").addEventListener("click", () => showView("sources"));
   $("policyTab").addEventListener("click", () => showView("policy"));
+  $("accessTab").addEventListener("click", () => showView("access"));
+  $("approvalKind").addEventListener("change", approvalFields);
+  $("approvalRequired").addEventListener("change", approvalFields);
   $("policyFilter").addEventListener("change", () => { state.filter = $("policyFilter").value; render(); });
   window.addEventListener("data-fabric:source-policy", (event) => {
     const sourceID = event && event.detail && event.detail.id;
@@ -572,7 +656,7 @@
     if (state.current) render();
     else if (!currentToken()) notice("请先填写管理员令牌，再读取该数据源的策略。");
   });
-  for (const id of ["sourcesTab", "policyTab"]) $(id).addEventListener("keydown", keyboardTabs);
+  for (const id of ["sourcesTab", "policyTab", "accessTab"]) $(id).addEventListener("keydown", keyboardTabs);
   $("policyReload").addEventListener("click", () => { void loadPolicy(true); });
   $("policyHistoryReload").addEventListener("click", () => { void loadHistory(state.generation, state.token); });
   $("policyAdd").addEventListener("click", () => openRule());
