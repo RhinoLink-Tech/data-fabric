@@ -35,14 +35,15 @@ type QueryService interface {
 
 // QuerySession represents a query session for batch fetching
 type QuerySession struct {
-	QueryID      string
-	Slug         string
-	Token        string
-	creator      querySessionPrincipal
-	DataSourceID string
-	SQL          string
-	Tables       []sqlanalysis.TableReference
-	rowGuard     security.RowGuard
+	QueryID         string
+	Slug            string
+	Token           string
+	creator         querySessionPrincipal
+	DataSourceID    string
+	SQL             string
+	Tables          []sqlanalysis.TableReference
+	rowGuard        security.RowGuard
+	accessRequestID string
 	// Parameters are the ordered bind values the statement was executed
 	// with (#21). They live in memory only and are re-bound for every
 	// continuation batch and count, exactly as the first batch bound them.
@@ -450,21 +451,22 @@ func (qs *queryService) FetchQuery(ctx context.Context, caller *security.Caller,
 		return nil, err
 	}
 	session := &QuerySession{
-		QueryID:      queryID,
-		Slug:         slug,
-		Token:        qs.generateToken(),
-		creator:      querySessionPrincipalFromContext(ctx, caller),
-		DataSourceID: req.DataSourceID,
-		SQL:          sqlToExecute,
-		Tables:       tables,
-		rowGuard:     qs.tableAuthorizer.RowGuard(ctx, datasource, caller),
-		Parameters:   parameters,
-		Type:         req.Type,
-		BatchSize:    req.BatchSize,
-		CountMode:    req.CountMode,
-		CreatedAt:    createdAt,
-		ExpiresAt:    expiresAt,
-		budget:       budget,
+		QueryID:         queryID,
+		Slug:            slug,
+		Token:           qs.generateToken(),
+		creator:         querySessionPrincipalFromContext(ctx, caller),
+		DataSourceID:    req.DataSourceID,
+		SQL:             sqlToExecute,
+		Tables:          tables,
+		rowGuard:        qs.tableAuthorizer.RowGuard(ctx, datasource, caller),
+		accessRequestID: check.RequestID(),
+		Parameters:      parameters,
+		Type:            req.Type,
+		BatchSize:       req.BatchSize,
+		CountMode:       req.CountMode,
+		CreatedAt:       createdAt,
+		ExpiresAt:       expiresAt,
+		budget:          budget,
 	}
 
 	if req.CountMode == model.QueryCountNone {
@@ -556,6 +558,7 @@ func (qs *queryService) FetchNextBatch(ctx context.Context, caller *security.Cal
 		return nil, ErrQueryDurationLimitExceeded
 	}
 
+	security.RecordAccessBinding(ctx, session.accessRequestID, session.DataSourceID)
 	// Re-check the data source on continuation: the source may have been
 	// disabled or deleted since the session was created (#118). A native API
 	// cursor keeps its connection across batches, so its re-check needs only the

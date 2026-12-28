@@ -50,6 +50,17 @@ Use a compatible gateway with authentication, read-only enforcement, managed tab
 
 Each tenant and beneficiary can have one binding per source. Changing the source's templates invalidates its existing temporary grants. Removing the last binding keeps the source closed with an empty approval scope. The page shows assigned templates and the current request. Review full event history separately.
 
+## Check a published permission
+
+Open **核对权限** next to an existing rule after loading the published policy.
+Enter a member or application ID in your tenant, the schema and the table.
+The gateway reads the live schema and shows effective read and discovery
+columns separately, matched rules, row restrictions and any temporary request
+ID and deadline. It evaluates the ordinary principal without administrator
+override. Publish or discard drafts before checking. See [effective access
+and audit history](security/temporary-access.md#check-effective-access-and-trace-an-approval)
+for API coverage and limits.
+
 ## Complete the first authorized query
 
 1. Choose the intended owner and tenant identity before registering the source. Use a least-privilege, read-only database account. Test the connection, save the source, and confirm that it is active. The connection test does not register the source.

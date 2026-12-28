@@ -6,7 +6,7 @@
   const state = {
     current: null, draft: null, revision: "", fresh: false, token: "",
     generation: 0, operation: 0, loading: false, busy: false, uncertain: false,
-    canApprove: false, sourceNames: new Map(), sourceTypes: new Map(), rowSources: [], filters: [], filter: "", editing: null, scopes: { read: [], metadata: [] },
+    canPreview: false, canApprove: false, sourceNames: new Map(), sourceTypes: new Map(), rowSources: [], filters: [], filter: "", editing: null, scopes: { read: [], metadata: [] },
     preview: "", previewGeneration: 0, historyRequest: null,
   };
   const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -227,7 +227,7 @@
     state.generation++; state.operation++; state.historyRequest = null;
     state.current = null; state.draft = null; state.revision = ""; state.fresh = false;
     state.token = ""; state.loading = false; state.busy = false; state.uncertain = false;
-    state.canApprove = false; resetApproval(); state.sourceNames.clear(); state.sourceTypes.clear(); state.rowSources = []; state.filter = ""; state.editing = null; state.preview = "";
+    clearEffective(); state.canPreview = false; state.canApprove = false; resetApproval(); state.sourceNames.clear(); state.sourceTypes.clear(); state.rowSources = []; state.filter = ""; state.editing = null; state.preview = "";
     for (const id of ["policyRuleDialog", "policyPreviewDialog"]) if ($(id).open) $(id).close();
     clearDraftFields();
     $("policyRows").replaceChildren(); $("policyHistoryRows").replaceChildren(); $("policySourceOptions").replaceChildren();
@@ -326,9 +326,72 @@
       const actions = create("td"); const group = create("div", "row-actions");
       group.appendChild(button("修改", "quiet", () => openRule(sourceID, index), "修改 " + sourceID + " 的规则"));
       group.appendChild(button("删除", "quiet danger", () => removeRule(sourceID, index), "删除 " + sourceID + " 的规则"));
+      if (state.canPreview && !changed()) group.appendChild(button("核对权限", "quiet", () => openEffective(sourceID, rule), "核对 " + sourceID + " 的有效权限"));
       actions.appendChild(group); row.appendChild(actions); $("policyRows").appendChild(row);
     });
   }
+  let previewRequest = 0, effectiveSource = "";
+  function invalidateEffective() {
+    previewRequest++;
+    $("effectiveResult").replaceChildren(); $("effectiveResult").hidden = true;
+    $("effectiveCheck").disabled = false;
+  }
+  function clearEffective() {
+    invalidateEffective(); effectiveSource = "";
+    for (const id of ["effectiveSubject", "effectiveSchema", "effectiveTable"]) $(id).value = "";
+    $text("effectiveSource", "");
+    if ($("effectiveDialog").open) $("effectiveDialog").close();
+  }
+  function openEffective(id, rule) {
+    if (!usable() || changed()) return;
+    invalidateEffective(); effectiveSource = id;
+    const scope = rule.read?.[0] || rule.metadata?.[0] || {};
+    $text("effectiveSource", "数据源 " + id + " · 已发布版本 " + state.revision);
+    $("effectiveSubject").value = rule.user_id || "";
+    $("effectiveSchema").value = scope.schema === "*" ? "" : scope.schema || "";
+    $("effectiveTable").value = scope.table === "*" ? "" : scope.table || "";
+    $("effectiveDialog").showModal();
+  }
+  async function checkEffective(event) {
+    event.preventDefault();
+    if (!usable() || !effectiveSource || changed() || $("effectiveCheck").disabled) return;
+    const id = ++previewRequest, generation = state.generation;
+    const payload = { sourceId: effectiveSource, subject: $("effectiveSubject").value.trim(),
+      schema: $("effectiveSchema").value.trim(), table: $("effectiveTable").value.trim(),
+      expectedRevision: Number(state.revision) };
+    const current = () => generation === state.generation && id === previewRequest && usable() && $("effectiveDialog").open;
+    const result = $("effectiveResult");
+    const line = (s) => result.appendChild(create("p", "", s));
+    $("effectiveCheck").disabled = true; result.hidden = false;
+    result.replaceChildren(); line("正在核对已发布策略与实际字段…");
+    try {
+      const info = await api("/internal/table-policy/effective", { method: "POST", body: payload });
+      if (!current()) return;
+      if (info?.revision !== state.revision || !Array.isArray(info.read) || !Array.isArray(info.metadata)) throw new Error();
+      result.replaceChildren();
+      const now = Date.now();
+      if (info.expiresAt && now >= info.expiresAt * 1000) { line("本次授权已到期，请重新核对。"); return; }
+      line("租户 " + info.tenant + " · 命中 " + info.matchedRules + " 条规则 · " + (info.rowFiltered ? "有行限制" : "无行条件"));
+      line("可读取" + (info.readAll ? "（全部列）" : "") + "　" + (info.read.join("、") || "无"));
+      line("可发现" + (info.metadataAll ? "（全部列）" : "") + "　" + (info.metadata.join("、") || "无"));
+      if (info.matchedRules > 1) line("多条规则合并生效，请核对是否扩大了字段范围。");
+      if (info.adminOverride) line("此数据源另有管理员覆盖，本次按普通身份核对。");
+      if (info.requestId) line("申请 " + info.requestId + " · 截止 " + new Date(info.expiresAt * 1000).toLocaleString("zh-CN"));
+      line("核对时间 " + new Date(now).toLocaleString("zh-CN") + " · 仅反映当时的网关权限。");
+    } catch (error) {
+      if (!current()) return;
+      result.replaceChildren();
+      line(error.code === "NO_EFFECTIVE_ACCESS" ? "未核实到当前租户的有效授权，请检查对象、审批及数据源状态。" :
+        error.code === "TABLE_SCOPE_UNVERIFIED" ? "无法核实表结构或过滤字段类型，请检查数据源。" :
+        error.status === 409 ? "策略版本已变化，请重新读取策略。" : "当前无法核实有效权限，请稍后重新检查。");
+    } finally {
+      if (id === previewRequest) $("effectiveCheck").disabled = false;
+    }
+  }
+  $("effectiveForm").addEventListener("submit", checkEffective);
+  $("effectiveClose").addEventListener("click", clearEffective);
+  $("effectiveDialog").addEventListener("cancel", clearEffective);
+  for (const id of ["effectiveSubject", "effectiveSchema", "effectiveTable"]) $(id).addEventListener("input", invalidateEffective);
   async function loadHistory(generation, token) {
     if (!state.current || token !== currentToken()) return;
     // Refreshes can overlap within one generation. Only the newest owns this view.
@@ -398,6 +461,7 @@
       if (!/^[1-9][0-9]*$/.test(revision) || !Number.isSafeInteger(Number(revision)) || !supportedPolicy(result.policy)) {
         throw new Error("当前策略格式或版本无法在此页面安全编辑，请使用兼容的管理工具。");
       }
+      state.canPreview = result.effectivePreview === true;
       state.canApprove = result.accessApprovals === true;
       if (!state.canApprove && Object.values(sourceMap(result.policy)).some((s) => s.approval)) {
         throw new Error("当前节点未启用临时审批，已停止编辑。");

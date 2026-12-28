@@ -90,6 +90,7 @@ func (tc *TablePolicyController) AccessRequest(c *gin.Context) {
 		writeAccessError(c, err)
 		return
 	}
+	security.RecordAccessBinding(ctx, result.ID, result.Proposal.Target.Source)
 	c.JSON(status, accessView(result))
 }
 func accessView(result approval.Request) gin.H {

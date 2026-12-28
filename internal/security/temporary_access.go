@@ -72,6 +72,7 @@ func (a *TableAuthorizer) BindAccess(ctx context.Context, caller *Caller, ds *mo
 		if err != nil || len(lease.Columns.Read) == 0 {
 			return ctx, nil, ErrTableAccessDenied
 		}
+		RecordAccessBinding(ctx, lease.RequestID, ds.ID)
 		rule := b.Rule
 		projection := rule.Read[0]
 		projection.Columns = lease.Columns.Read

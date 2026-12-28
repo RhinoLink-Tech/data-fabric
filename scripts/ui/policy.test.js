@@ -70,7 +70,7 @@ async function setup(options = {}) {
       return options.access(url, req, reply);
     }
     if (url === "/internal/table-policy") {
-      const body = { status: { revision: String(revision), fresh }, policy: structuredClone(policy), rowFilterSources: options.rowSources, accessApprovals: options.approvals };
+      const body = { status: { revision: String(revision), fresh }, policy: structuredClone(policy), rowFilterSources: options.rowSources, accessApprovals: options.approvals, effectivePreview: Boolean(options.effective) };
       if (policyGate) await policyGate;
       return options.denied ? reply({ code: "FORBIDDEN" }, 403) : reply(body);
     }
@@ -81,6 +81,7 @@ async function setup(options = {}) {
       if (historyGate) return reply(await historyGate);
       return reply({ publications: [{ revision: 4, publishedBy: "admin", outcome: "activated", createdAt: "2026-12-22T08:00:00Z" }] });
     }
+    if (url === "/internal/table-policy/effective" && options.effective) return reply(await options.effective());
     if (url === "/internal/table-policy/validate") {
       if (validateGate) await validateGate;
       return reply({ valid: true, expectedRevision: String(validateRevision || revision) });
@@ -583,4 +584,39 @@ test("discards a late access catalogue after an identity change and shows the so
   await a.input("bearerToken", "");
   assert.equal(a.$("accessTarget").textContent, "");
   assert.equal(a.$("accessDialog").open, false);
+});
+
+test("effective preview uses published revision and separates read and discovery", async () => {
+  const a = await setup({ effective: async () => ({ tenant: "team-a", revision: "4", read: ["id","status"],
+    metadata: ["id"], matchedRules: 2, rowFiltered: false, readAll: false, metadataAll: false }) });
+  await a.load();
+  const action = a.$("policyRows").children[0].children[4].children[0].children[2];
+  action.dispatch("click");
+  assert.equal(a.$("effectiveDialog").open, true);
+  assert.equal(a.$("effectiveSubject").value, "alice");
+  a.$("effectiveForm").dispatch("submit"); await a.flush();
+  const check = a.calls.find((c) => c.url.endsWith("/effective"));
+  assert.deepEqual(check.body,{sourceId:"source-a",schema:"public",table:"orders",subject:"alice",expectedRevision:4});
+  assert.equal(check.method, "POST");
+  const text = a.$("effectiveResult").children.map((p)=>p.textContent).join("\n");
+  assert.match(text, /可读取.*id、status/); assert.match(text, /可发现.*id\n/); assert.match(text, /合并/);
+  await a.input("effectiveSubject","other");
+  assert.equal(a.$("effectiveResult").children.length,0);
+  await a.click("effectiveClose");
+  await a.addRule();
+  assert.equal(a.$("policyRows").children[0].children[4].children[0].children.length,2);
+});
+
+test("late effective permission response is discarded when credentials change", async () => {
+  const gate = deferred();
+  const a = await setup({effective: () => gate.promise});
+  await a.load();
+  a.$("policyRows").children[0].children[4].children[0].children[2].dispatch("click");
+  a.$("effectiveForm").dispatch("submit"); await a.flush();
+  await a.input("bearerToken","other");
+  gate.resolve({tenant:"team-a",revision:"4",read:["id"],metadata:[],matchedRules:1});
+  await a.flush();
+  assert.equal(a.$("effectiveResult").children.length,0);
+  assert.equal(a.$("effectiveSubject").value,"");
+  assert.equal(a.$("effectiveDialog").open,false);
 });

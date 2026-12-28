@@ -264,7 +264,7 @@ func (m *MCPServer) addTool(name string, tool mcp.Tool, handler server.ToolHandl
 			return handler(ctx, request)
 		}
 		started := time.Now()
-		ctx = auditlog.WithCapture(ctx)
+		ctx = auditlog.WithCapture(security.WithAccessCapture(ctx))
 		if correlation, _ := ctx.Value(auditCorrelationIDKey{}).(string); correlation == "" {
 			ctx = context.WithValue(ctx, auditCorrelationIDKey{}, uuid.NewString())
 		}
@@ -309,8 +309,12 @@ func (m *MCPServer) addTool(name string, tool mcp.Tool, handler server.ToolHandl
 			}
 		}
 		correlation, _ := ctx.Value(auditCorrelationIDKey{}).(string)
+		binding := security.AccessBinding(ctx)
+		if binding.SourceID != "" {
+			datasourceID = binding.SourceID
+		}
 		event := auditlog.Event{
-			CorrelationID: correlation, ActorID: caller.UserID, TenantID: caller.TenantID,
+			AccessRequestID: binding.RequestID, CorrelationID: correlation, ActorID: caller.UserID, TenantID: caller.TenantID,
 			Transport: transport, Operation: "tools/call " + name, DataSourceID: datasourceID,
 			Tables: tables, QueryFingerprint: fingerprint,
 			PolicyRevision: security.PolicyRevisionFromContext(ctx), Decision: decision, ReasonCode: reason,

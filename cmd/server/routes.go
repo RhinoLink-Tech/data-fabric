@@ -85,6 +85,7 @@ func newRouter(deps routerDeps) *gin.Engine {
 		policy.GET("", deps.tablePolicyController.Get)
 		policy.GET("/publications", deps.tablePolicyController.Publications)
 		policy.GET("/versions/:revision", deps.tablePolicyController.GetRevision)
+		policy.POST("/effective", deps.tablePolicyController.Effective)
 		policy.POST("/validate", deps.tablePolicyController.Validate)
 		policy.POST("/publish", deps.tablePolicyController.Publish)
 	}
@@ -144,6 +145,9 @@ func newRouter(deps routerDeps) *gin.Engine {
 		access.POST("", jsonRequestLimit, deps.tablePolicyController.AccessRequest)
 		access.GET("", deps.tablePolicyController.AccessCatalog)
 		access.GET("/:id", deps.tablePolicyController.AccessRequest)
+		if deps.cfg.Audit.Enabled && deps.auditController != nil {
+			access.GET("/:id/audit", deps.auditController.AccessHistory(deps.tablePolicyController))
+		}
 		access.POST("/:id/:action", jsonRequestLimit, deps.tablePolicyController.AccessRequest)
 	}
 

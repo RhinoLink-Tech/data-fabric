@@ -98,6 +98,22 @@ The verifier emits only non-secret provenance and key IDs and removes its tempor
 
 ## Prepare a fresh restore
 
+For the temporary access preview the recovery helper scans the verified
+MySQL dump for both approval tables. It appends a transaction to the new
+offline import file only. The encrypted archive is unchanged. This transaction
+closes every open request as expired or revoked and records a corresponding
+`__restore__` journal event. A snapshot can predate a withdrawal or a
+revocation. Users must reapply after a restore. Dumps without either table
+are copied unchanged. A partial approval schema blocks preparation.
+
+Keep the target offline until the entire import succeeds. Never continue
+after a failed import or use the MySQL client's force option. A partial
+import requires a fresh target. If the approval tables exist, verify
+`SELECT COUNT(*) FROM data_fabric.df_access_requests WHERE slot IS NOT NULL`
+returns zero. Independently reconcile standing grants, external identities,
+credential changes and audit records against the latest authorized state.
+Importing raw SQL directly skips the temporary access safeguard.
+
 Use a fresh checkout at the exact `source_revision` shown by `verify`. Do not run this command in the existing deployment directory. The target `deploy/mcp/.env` must not exist, its `tls/` directory must be absent or empty, and its `recovery/` directory must be unused. The command refuses to overwrite any of them. It writes the recovered `.env` and SQL dump with owner-only permissions, changes only host ports and the TLS group ID for the isolated restore project, and does not start containers or import into a database.
 
 ```bash

@@ -1028,7 +1028,11 @@ input:focus,select:focus,textarea:focus {
 .access-fields div { display:flex; flex-wrap:wrap; gap:12px }
 .access-check span { overflow-wrap:anywhere }
 #accessDialog .field { margin-top:12px }
-#accessTarget { overflow-wrap:anywhere }
+#accessTarget,#effectiveSource,#effectiveResult { overflow-wrap:anywhere }
+#effectiveForm .form-grid { margin-top:12px }
+#effectiveResult { margin-top:18px; border:1px solid var(--line); background:#f5f8ff; padding:12px 16px; border-radius:12px }
+#effectiveResult p { margin:5px 0; font-size:13px; line-height:1.6 }
+#effectiveResult p:last-child { color:var(--muted); font-size:12px }
 @media(max-width:760px) {
   .management-tabs { gap:16px }
   .access-item { flex-direction:column; gap:10px; padding:16px }

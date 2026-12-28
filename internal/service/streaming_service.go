@@ -57,6 +57,7 @@ type StreamingSession struct {
 	SQL              string
 	Tables           []sqlanalysis.TableReference
 	rowGuard         security.RowGuard
+	accessRequestID  string
 	Type             int
 	BatchSize        int
 	CountMode        model.QueryCountMode
@@ -216,6 +217,7 @@ type ActiveStream struct {
 	Columns          []model.ColumnInfo
 	Tables           []sqlanalysis.TableReference
 	rowGuard         security.RowGuard
+	accessRequestID  string
 	StartedAt        time.Time
 	Deadline         time.Time
 	LastActivityAt   time.Time
@@ -499,6 +501,7 @@ func (ss *streamingService) executeStreamQuery(ctx context.Context, caller *secu
 		Rows:             rows,
 		querySQL:         querySQL,
 		rowGuard:         ss.tableAuthorizer.RowGuard(requestCtx, dataSource, caller),
+		accessRequestID:  check.RequestID(),
 		Columns:          columnInfo,
 		Tables:           append([]sqlanalysis.TableReference(nil), tables...),
 		StartedAt:        time.Now(),
@@ -1250,6 +1253,7 @@ func (ss *streamingService) FetchWithStreaming(ctx context.Context, caller *secu
 		session.Tables = append([]sqlanalysis.TableReference(nil), active.Tables...)
 		session.SQL = active.querySQL
 		session.rowGuard = active.rowGuard
+		session.accessRequestID = active.accessRequestID
 	}
 	ss.streamsMutex.RUnlock()
 
@@ -1396,6 +1400,7 @@ func (ss *streamingService) FetchNextBatchWithStreaming(ctx context.Context, cal
 	// can no longer serve queries also invalidates its engine cursor. The active
 	// stream already holds this session's connection, so the re-check needs the
 	// status and access snapshot, not decrypted credentials.
+	security.RecordAccessBinding(ctx, session.accessRequestID, session.DataSourceID)
 	datasource, err := ss.datasourceRepo.GetForRevalidation(ctx, session.DataSourceID)
 	if err != nil {
 		if session.budget.expired(time.Now()) {

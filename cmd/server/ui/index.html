@@ -193,6 +193,19 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
       <div class="dialog-actions"><span class="spacer"></span><button id="policyRuleCancel" class="button quiet" type="button">取消</button><button id="policyRuleSave" class="button primary" type="submit">保存到草稿</button></div>
     </form>
   </dialog>
+  <dialog id="effectiveDialog" aria-labelledby="effectiveTitle">
+    <form id="effectiveForm">
+      <div class="dialog-head"><div><p class="eyebrow">EFFECTIVE ACCESS</p><h2 id="effectiveTitle">核对有效权限</h2></div><button id="effectiveClose" class="icon-button" type="button" aria-label="关闭">×</button></div>
+      <p id="effectiveSource" class="policy-hint"></p>
+      <label class="field"><span>当前租户的成员或应用 ID</span><input id="effectiveSubject" required maxlength="255" autocomplete="off"></label>
+      <div class="form-grid">
+        <label class="field"><span>Schema</span><input id="effectiveSchema" required maxlength="63" autocomplete="off"></label>
+        <label class="field"><span>表名</span><input id="effectiveTable" required maxlength="63" autocomplete="off"></label>
+      </div>
+      <div id="effectiveResult" role="status" aria-live="polite" hidden></div>
+      <div class="dialog-actions"><span class="spacer"></span><button id="effectiveCheck" class="button primary" type="submit">核对权限</button></div>
+    </form>
+  </dialog>
   <dialog id="policyPreviewDialog" aria-labelledby="policyPreviewTitle">
     <div class="policy-preview">
       <div class="dialog-head"><div><p class="eyebrow">POLICY REVIEW</p><h2 id="policyPreviewTitle">确认策略变更</h2></div><button id="policyPreviewClose" class="icon-button" type="button" aria-label="关闭">×</button></div>

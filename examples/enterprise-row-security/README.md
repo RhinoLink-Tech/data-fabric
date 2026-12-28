@@ -154,6 +154,22 @@ Check fresh reads and discovery stop for the affected subject and a second
 subject's grant still works. The runner uses disposable registrations,
 synthetic identities and a shared metadata primary.
 
+### Verify revocation on multiple replicas
+
+Append `-replicas` to the approval command. The test uses two API owners
+and two remote MCP owners, a routing ingress and a shared metadata primary.
+The requester uses the first API owner and the reviewer uses the second.
+The test verifies the owner of each open cursor and checks all 16 old
+cursors after each of revocation and natural expiry. It restarts the
+second API and MCP owners after revocation, then checks both the revoked
+and independent application before the original grant deadline.
+
+The routed MCP test session lasts 300 seconds in this scenario, longer
+than the grant under test. An expired transport session or a network
+error cannot satisfy the expected table denial. Both modes check effective
+access against live columns, the tenant-scoped review journal and
+observed REST and MCP decisions. All identities are synthetic.
+
 ## Limits
 
 The native PostgreSQL scenario assumes fixed, pre-provisioned bindings. Do not switch the

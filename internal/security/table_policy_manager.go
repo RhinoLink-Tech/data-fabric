@@ -89,6 +89,7 @@ type TablePolicyPublicationResult struct {
 }
 
 type TablePolicyManager struct {
+	columns      ColumnProbe
 	db           *gorm.DB
 	authorizer   *TableAuthorizer
 	pollInterval time.Duration
@@ -366,7 +367,10 @@ func (m *TablePolicyManager) ValidateContext(ctx context.Context, policy TableAu
 	if err := m.validateApprovalChange(ctx, policy); err != nil {
 		return err
 	}
-	return m.validateRowSources(ctx, policy)
+	if err := m.validateRowSources(ctx, policy); err != nil {
+		return err
+	}
+	return m.validateManagedFields(ctx, policy)
 }
 
 func (m *TablePolicyManager) Publish(ctx context.Context, expectedRevision int64, publisher string, policy TableAuthorizationConfig) (TablePolicyPublicationResult, error) {

@@ -387,9 +387,11 @@ func Run(ctx context.Context, options Options, check func(context.Context, *Envi
 			return err
 		}
 		env.MCPURL = mcpBase + "/mcp"
-		if options.DirectContainerNetworking && env.TLSConfig != nil {
-			env.TLSConfig.ServerName = "data-fabric-mcp"
-		}
+	}
+	// The disposable MCP owners share a service certificate. Direct bridge
+	// addresses are ephemeral, including when called through the admin path.
+	if options.DirectContainerNetworking && env.TLSConfig != nil {
+		env.TLSConfig.ServerName = "data-fabric-mcp"
 	}
 	env.RunInfo.MCPReadySinceStartNS = time.Since(start).Nanoseconds()
 	fmt.Fprintf(out, "Policy loaded and remote MCP ready in %s\n", elapsed(stage))
@@ -528,7 +530,7 @@ func (env *Environment) writePolicy() error {
 	}
 	cfg := map[string]any{"table_authorization": policy}
 	if env.accessApprovals && policy.Enabled {
-		if !env.stack.noPull || env.stack.multiReplica || env.stack.trinoIntegration || env.stack.comparisonMetadata != "" {
+		if !env.stack.noPull || env.stack.trinoIntegration || env.stack.comparisonMetadata != "" {
 			return fmt.Errorf("approval checks require an isolated cache-only reference project")
 		}
 		cfg["security"] = map[string]any{"enable_access_approvals": true}
@@ -538,8 +540,14 @@ func (env *Environment) writePolicy() error {
 			"enabled": true, "deployment_id": env.replica.deployment, "owner_slot": "", "policy_revision": "reference-1",
 			"drain_timeout_seconds": ReferenceOwnerDrainTimeoutSeconds,
 		}
+		sessionTTL := ReferenceRoutedMCPSessionTTLSeconds
+		if env.accessApprovals {
+			// Keep the transport session alive past the grant deadline so
+			// the query owner has to make the authorization decision.
+			sessionTTL = 300
+		}
 		cfg["mcp"] = map[string]any{
-			"routed_session_ttl_seconds": ReferenceRoutedMCPSessionTTLSeconds,
+			"routed_session_ttl_seconds": sessionTTL,
 			"max_routed_sessions":        ReferenceMaxRoutedMCPSessions,
 		}
 	}

@@ -13,6 +13,25 @@ from unittest import mock
 import recovery
 
 
+class RestoredAccessTests(unittest.TestCase):
+    def test_preserves_a_legacy_dump(self):
+        raw = b"CREATE TABLE `audit_events` (id INT);\n"
+        out = io.BytesIO()
+        self.assertFalse(recovery.copy_restore_sql(io.BytesIO(raw), out))
+        self.assertEqual(raw, out.getvalue())
+
+    def test_adds_one_transaction_only_to_restore_output(self):
+        raw = (b" " * ((1 << 20) - 10) + b"\nCREATE TABLE `df_access_requests` (id INT);\n"
+               b"CREATE TABLE `df_access_review_events` (version INT);\n")
+        out = io.BytesIO()
+        self.assertTrue(recovery.copy_restore_sql(io.BytesIO(raw), out))
+        self.assertEqual(raw + recovery.CLOSE_RESTORED_ACCESS, out.getvalue())
+
+    def test_rejects_an_incomplete_journal(self):
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.copy_restore_sql(io.BytesIO(b"CREATE TABLE `df_access_requests` (id INT);\n"), io.BytesIO())
+
+
 class PublishedReleaseCatalogTests(unittest.TestCase):
     def test_stable_v210_identity_is_explicitly_allowlisted(self):
         release = recovery.RELEASE_SOURCE_ARCHIVES[

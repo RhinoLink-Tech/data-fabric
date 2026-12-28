@@ -148,6 +148,23 @@ func newTablePolicyManager(db *gorm.DB, cfg *config.Config, authorizer *security
 	return manager, nil
 }
 
+func wirePolicyColumns(manager *security.TablePolicyManager, extractor *metadata.MetadataExtractor) {
+	manager.SetColumnProbe(func(ctx context.Context, id, schema, table string) (map[string]string, error) {
+		info, err := extractor.ExtractTableSchemaInSchema(ctx, id, schema, table)
+		if err != nil || info == nil || info.Name != table || info.Schema != schema || len(info.Columns) == 0 {
+			return nil, security.ErrScopeMismatch
+		}
+		cols := make(map[string]string, len(info.Columns))
+		for _, c := range info.Columns {
+			if _, dup := cols[c.Name]; dup || c.Name == "" || c.Type == "" {
+				return nil, security.ErrScopeMismatch
+			}
+			cols[c.Name] = c.Type
+		}
+		return cols, nil
+	})
+}
+
 func configureManagedTablePolicyMetrics(manager *security.TablePolicyManager) {
 	middleware.SetManagedTablePolicyStatusProvider(nil)
 	if manager == nil {
@@ -258,6 +275,7 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 	}
 	configureManagedTablePolicyMetrics(tablePolicyManager)
 	if tablePolicyManager != nil {
+		wirePolicyColumns(tablePolicyManager, metadata.NewMetadataExtractor(connPool, datasourceRepo))
 		tablePolicyManager.Start(context.Background())
 		defer tablePolicyManager.Stop()
 	}
@@ -594,6 +612,7 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 	}
 	configureManagedTablePolicyMetrics(tablePolicyManager)
 	if tablePolicyManager != nil {
+		wirePolicyColumns(tablePolicyManager, metadata.NewMetadataExtractor(connPool, datasourceRepo))
 		tablePolicyManager.Start(context.Background())
 		defer tablePolicyManager.Stop()
 	}

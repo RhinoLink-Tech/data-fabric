@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"fmt"
+
 	"github.com/RhinoLink-Tech/data-fabric/internal/security"
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -10,15 +11,20 @@ import (
 // EnrollApprovalSources changes only the disposable, cache-only reference
 // project. First withdraw existing test access, then publish two templates.
 func (env *Environment) EnrollApprovalSources(ctx context.Context) error {
-	if env == nil || !env.accessApprovals || env.stack == nil || !env.stack.noPull || env.stack.multiReplica {
+	if env == nil || !env.accessApprovals || env.stack == nil || !env.stack.noPull || env.stack.trinoIntegration || env.stack.comparisonMetadata != "" {
 		return fmt.Errorf("requires an isolated approval test stack")
 	}
 	for actor, roles := range map[string][]string{
 		"requester":        {"access_requester", "access_reviewer"},
 		"reviewer":         {"access_reviewer"},
 		"another-reviewer": {"access_reviewer"},
+		"auditor":          {"access_auditor"},
+		"foreign-auditor":  {"access_auditor"},
 	} {
 		id := Identity{Subject: actor, Tenant: "tenant-a"}
+		if actor == "foreign-auditor" {
+			id.Tenant = "tenant-b"
+		}
 		env.Identities[actor] = id
 		token, err := env.MintREST(actor, func(claims jwt.MapClaims) { claims["roles"] = roles })
 		if err != nil {

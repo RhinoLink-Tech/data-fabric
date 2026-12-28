@@ -113,6 +113,39 @@ after revocation and after expiry. The deadline is enforced using primary
 time even if an expiry event is recorded later on observation. A replacement
 grant has a different ID and cannot resume an old cursor.
 
+## Check effective access and trace an approval
+
+An administrator can use **核对权限** on a published policy. Call
+`POST /internal/table-policy/effective` with `expectedRevision`, `sourceId`,
+`subject`, `schema` and `table` to do the same check programmatically.
+The request has no role or tenant fields. The gateway uses the operator's
+tenant and evaluates an ordinary principal on an active, non-shared
+registration. The preview requires explicit schema and table names. It checks
+the primary revision and registration before and after the schema probe,
+applies the query engine's column grants and rechecks any temporary lease.
+A missing or deferred grant yields no preview. Administrator override is
+reported separately. The preview is a point-in-time result and does not
+verify that an external account still exists.
+
+With temporary approvals enabled, new or changed row scopes are checked
+against physical fields during validation and publication. Filter columns
+are limited to variable-length text. Removal remains possible when a
+source is down. Changing the schema out of band requires revalidation.
+
+With access approvals and audit recording enabled, a separate authenticated
+`access_auditor` can call `GET /api/v1/access-requests/{id}/audit`. Only the
+auditor's tenant is eligible. Query filters are rejected. The response joins
+the versioned review steps and up to 100 recent transport observations using
+the request ID. It excludes the purpose, raw SQL, bind values, credentials
+and row contents. The response indicates truncation. A missing journal
+version blocks the report. Transport observations are asynchronous and
+subject to retention. Denials without a confirmed request binding cannot
+be attributed to a grant. An empty list does not prove absence of activity.
+
+For a recovered instance, follow the [fresh restore procedure](../operations/mcp-profile-backup-recovery.md#prepare-a-fresh-restore).
+Pending, approved and active temporary requests need new applications on
+the restored copy. Reconcile standing policies and identities separately.
+
 ## Evidence and limits
 
 Run the [isolated acceptance scenario](../../examples/enterprise-row-security/README.md#temporary-approval-scenario)
@@ -125,8 +158,8 @@ cannot be recalled.
 Activation checks the owner's current policy and the primary registration.
 It gives no proof of readiness on every replica or the physical table's
 current schema. Verify those independently before routing traffic. This
-preview leaves distributed publication receipts, durable recovery,
-enterprise identity lifecycle, export paths and a live WorkBuddy session
+preview leaves distributed publication receipts, complete upgrade and rollback,
+enterprise directory lifecycle, export paths and a live WorkBuddy session
 open under [#975](https://github.com/RhinoLink-Tech/data-fabric/issues/975).
 See [ADR-005](../decisions/adr-005-access-approvals-proposal.md) for the
 proposed deployment design.
