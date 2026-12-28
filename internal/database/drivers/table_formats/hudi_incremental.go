@@ -2,6 +2,7 @@ package table_formats
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -302,11 +303,10 @@ func (iq *HudiIncrementalQuery) GetLatestChanges(ctx context.Context, basePath s
 	return iq.GetChangesInRange(ctx, basePath, beginInstantTime, endInstantTime)
 }
 
-// GetPendingCompaction retrieves pending compaction instants
+// GetPendingCompaction returns an error matching errors.ErrUnsupported until
+// the driver can read compaction plans from Hudi metadata.
 func (iq *HudiIncrementalQuery) GetPendingCompaction(ctx context.Context, basePath string) ([]CompactionInstant, error) {
-	// Compaction plan would be stored in Hudi metadata
-	// This is a placeholder implementation
-	return []CompactionInstant{}, nil
+	return nil, fmt.Errorf("Hudi pending compaction discovery: %w", errors.ErrUnsupported)
 }
 
 // CompactionInstant represents a compaction instant
