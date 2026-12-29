@@ -83,7 +83,7 @@ class PackageTest(unittest.TestCase):
                 self.assertIsNone(archive.testzip())
                 plugin = json.loads(archive.read(".codebuddy-plugin/plugin.json"))
                 self.assertEqual(plugin["dependencies"], {"connectors": ["data-connection-analysis"]})
-                self.assertEqual(plugin["version"], "1.0.4")
+                self.assertEqual(plugin["version"], "1.0.7")
                 self.assertEqual(plugin["skills"], ["./skills/data-fabric-expert"])
                 self.assertEqual(plugin["agentName"], "data-fabric-source-analyst")
                 self.assertEqual(plugin["plugin"], plugin["name"])
@@ -97,7 +97,7 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("skills/data-fabric-expert/references/data-source-support.md", archive.namelist())
                 self.assertIn("connector dependency", archive.read("README.md").decode())
                 agent = archive.read("agents/data-fabric-source-analyst.md").decode()
-                self.assertIn("authorization before live data is accessible", agent)
+                self.assertIn("authorization before live data is accessible", " ".join(agent.split()))
                 self.assertIn("first answer useful questions", agent)
                 expert_skill = archive.read("skills/data-fabric-expert/SKILL.md").decode()
                 self.assertIn("two evidence lanes", expert_skill)
@@ -110,6 +110,53 @@ class PackageTest(unittest.TestCase):
                 self.assertNotIn("Data Fabric Self-hosted", expert_skill)
                 self.assertNotIn("Data Fabric was not called", expert_skill)
                 self.assertNotIn("access token", archive.read(".codebuddy-plugin/plugin.json").decode().lower())
+                self.assertIn("数据源", plugin["quickPrompts"][0]["zh"])
+                self.assertIn("可读", plugin["quickPrompts"][0]["zh"])
+                for term in ("readable_columns", "row_filter_enforced", "list_access_requests",
+                             "get_access_request", "request_data_access", "review_access_request",
+                             "activate_access_grant", "withdraw_access_request", "revoke_data_access",
+                             "approved_pending_publication", "尚未提交", "禁止把批准与生效合并",
+                             "expected_version", "expected_generation", "validate_table_policy"):
+                    self.assertIn(term, expert_skill)
+                self.assertIn("安全向导", plugin["quickPrompts"][1]["zh"])
+                self.assertIn("SQL", plugin["quickPrompts"][2]["zh"])
+
+    def test_expert_covers_onboarding_recovery_and_federated_queries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([
+                sys.executable, str(HERE / "build_expert_package.py"), tmp,
+                "--publisher-email", "maintainer@example.com",
+            ], check=True)
+            with ZipFile(Path(tmp) / "data-fabric-workbuddy-expert.zip") as archive:
+                skill = archive.read("skills/data-fabric-expert/SKILL.md").decode()
+                agent = archive.read("agents/data-fabric-source-analyst.md").decode()
+                for token in (
+                    "begin_data_source_onboarding",
+                    "get_data_source_onboarding_status",
+                    "same MCP identity",
+                    "pending status is not a completed creation",
+                    "authenticated browser",
+                    "instance and onboarding type policies",
+                    "network path",
+                    "Re-discover tools after authorization changes",
+                    "HTTP 401",
+                    "HTTP 403",
+                    "HTTP 5xx",
+                    "automatically retry source creation",
+                    "federation engine",
+                    "catalogs",
+                    "fetch_next_batch",
+                    "label the result partial",
+                    "explicit confirmation",
+                ):
+                    self.assertIn(token, skill)
+                self.assertIn("SQL\nconversion alone does not require table discovery", agent)
+                self.assertNotIn("data-fabric-selfhost", skill)
+                flattened = " ".join(skill.split())
+                self.assertIn("service-generated conversion", flattened)
+                self.assertIn("does not execute the SQL or prove its syntax", flattened)
+                self.assertIn("Do not automatically execute SQL merely", flattened)
+                self.assertNotIn("service-verified conversion", flattened)
 
     def test_self_hosted_expert_override_has_matching_guidance(self):
         with tempfile.TemporaryDirectory() as tmp:
