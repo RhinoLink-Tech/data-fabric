@@ -3,8 +3,11 @@ package table_formats
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeHudiIncrementalExecutor struct {
@@ -262,5 +265,65 @@ func TestGetPendingCompactionUnsupported(t *testing.T) {
 	}
 	if instants != nil {
 		t.Fatalf("expected no compaction result, got %#v", instants)
+	}
+}
+
+// timelineHudiMetadataReader serves a fixed list of commits.
+type timelineHudiMetadataReader struct {
+	staticHudiMetadataReader
+	commits []HudiCommit
+}
+
+func (r timelineHudiMetadataReader) GetCommits(context.Context, string) ([]HudiCommit, error) {
+	return r.commits, nil
+}
+
+func TestGetOperationTimeline(t *testing.T) {
+	valid := HudiCommit{CommitTime: "20240101153045123", Operation: "UPSERT", ActionType: "commit", State: "COMPLETED"}
+	timeline := func(t *testing.T, commits ...HudiCommit) ([]OperationEvent, error) {
+		t.Helper()
+		driver, err := NewHudiDriver(&HudiConfig{MetadataReader: timelineHudiMetadataReader{commits: commits}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return driver.GetOperationTimeline(context.Background(), "customers")
+	}
+
+	t.Run("valid instants", func(t *testing.T) {
+		events, err := timeline(t, valid, HudiCommit{CommitTime: "20240102000000", Operation: "INSERT"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []OperationEvent{
+			{Timestamp: time.Date(2024, 1, 1, 15, 30, 45, 123e6, time.UTC), Operation: "UPSERT", ActionType: "commit", State: "COMPLETED"},
+			{Timestamp: time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC), Operation: "INSERT"},
+		}
+		if !reflect.DeepEqual(events, want) {
+			t.Fatalf("events = %#v, want %#v", events, want)
+		}
+	})
+
+	t.Run("no commits", func(t *testing.T) {
+		events, err := timeline(t)
+		if err != nil || events == nil || len(events) != 0 {
+			t.Fatalf("got %#v, %v; want an empty timeline", events, err)
+		}
+	})
+
+	for _, instant := range []string{"", "not-an-instant", "20241301000000", "20240101153045-10"} {
+		t.Run("invalid instant "+instant, func(t *testing.T) {
+			events, err := timeline(t, valid, HudiCommit{CommitTime: instant})
+			if err == nil {
+				t.Fatalf("got %#v, want an error", events)
+			}
+			if events != nil {
+				t.Errorf("events = %#v, want nil", events)
+			}
+			for _, part := range []string{"entry 1", strconv.Quote(instant)} {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("err = %q, want it to contain %q", err, part)
+				}
+			}
+		})
 	}
 }

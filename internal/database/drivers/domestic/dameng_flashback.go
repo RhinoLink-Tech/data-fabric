@@ -3,6 +3,7 @@ package domestic
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -19,86 +20,18 @@ func NewDaMengFlashbackHandler(driver *DaMengDriver) *DaMengFlashbackHandler {
 	}
 }
 
-// QueryAtTimestamp queries data as of a specific timestamp
+// QueryAtTimestamp always returns an error matching errors.ErrUnsupported and
+// never contacts the database. Running the statement as written would return
+// current rows as if they were historical, so it must fail until DaMeng's own
+// temporal semantics are implemented.
 func (f *DaMengFlashbackHandler) QueryAtTimestamp(ctx context.Context, db *sql.DB, sql string, timestamp time.Time) (*DaMengQueryResult, error) {
-	// NOTE: The "AS OF TIMESTAMP" / flashback syntax is Oracle-specific.
-	// DaMeng may implement temporal queries differently. For now, fall
-	// back to executing the base query and document that temporal query
-	// support requires a driver-specific implementation.
-	// TODO: Implement proper temporal query for DaMeng.
-
-	rows, err := db.QueryContext(ctx, sql)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query at timestamp (temporal not implemented): %w", err)
-	}
-	defer rows.Close()
-
-	columns, _ := rows.Columns()
-	var results []map[string]interface{}
-
-	for rows.Next() {
-		values := make([]interface{}, len(columns))
-		valuePtrs := make([]interface{}, len(columns))
-		for i := range values {
-			valuePtrs[i] = &values[i]
-		}
-
-		if err := rows.Scan(valuePtrs...); err != nil {
-			return nil, err
-		}
-
-		rowMap := make(map[string]interface{})
-		for i, col := range columns {
-			rowMap[col] = values[i]
-		}
-		results = append(results, rowMap)
-	}
-
-	return &DaMengQueryResult{
-		Rows:    results,
-		Columns: columns,
-		Count:   len(results),
-	}, nil
+	return nil, fmt.Errorf("QueryAtTimestamp: historical queries are not implemented for DaMeng: %w", errors.ErrUnsupported)
 }
 
-// QueryAtSCN queries data as of a specific SCN (System Change Number)
+// QueryAtSCN always returns an error matching errors.ErrUnsupported and never
+// contacts the database, for the same reason as QueryAtTimestamp.
 func (f *DaMengFlashbackHandler) QueryAtSCN(ctx context.Context, db *sql.DB, sql string, scn int64) (*DaMengQueryResult, error) {
-	// SCN-based flashback is Oracle-specific. DaMeng SCN semantics may
-	// differ. Temporal SCN queries are not implemented here.
-	// TODO: Implement SCN temporal query for DaMeng.
-
-	rows, err := db.QueryContext(ctx, sql)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query at SCN (temporal not implemented): %w", err)
-	}
-	defer rows.Close()
-
-	columns, _ := rows.Columns()
-	var results []map[string]interface{}
-
-	for rows.Next() {
-		values := make([]interface{}, len(columns))
-		valuePtrs := make([]interface{}, len(columns))
-		for i := range values {
-			valuePtrs[i] = &values[i]
-		}
-
-		if err := rows.Scan(valuePtrs...); err != nil {
-			return nil, err
-		}
-
-		rowMap := make(map[string]interface{})
-		for i, col := range columns {
-			rowMap[col] = values[i]
-		}
-		results = append(results, rowMap)
-	}
-
-	return &DaMengQueryResult{
-		Rows:    results,
-		Columns: columns,
-		Count:   len(results),
-	}, nil
+	return nil, fmt.Errorf("QueryAtSCN: historical queries are not implemented for DaMeng: %w", errors.ErrUnsupported)
 }
 
 // FlashbackTable flashes back a table to a specific timestamp
