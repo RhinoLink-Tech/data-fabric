@@ -251,6 +251,9 @@ func (m *MCPServer) SetTablePolicyManager(manager *security.TablePolicyManager) 
 	}
 	m.tablePolicyManager = manager
 	m.registerTablePolicyTools()
+	if manager.AccessRequests() != nil {
+		m.registerAccessTools()
+	}
 }
 
 func (m *MCPServer) addTool(name string, tool mcp.Tool, handler server.ToolHandlerFunc) {

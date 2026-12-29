@@ -47,6 +47,14 @@ var knownToolSafetyHints = map[string]toolSafetyHints{
 	"validate_table_policy":          {readOnly: true, idempotent: true},
 	"list_table_policy_publications": {readOnly: true, idempotent: true},
 
+	"list_access_requests":    {readOnly: true, idempotent: true},
+	"get_access_request":      {readOnly: true, idempotent: true},
+	"request_data_access":     {},
+	"review_access_request":   {},
+	"activate_access_grant":   {},
+	"withdraw_access_request": {destructive: true},
+	"revoke_data_access":      {destructive: true},
+
 	// The remaining tools create a browser flow or change durable state.
 	"begin_data_source_onboarding": {openWorld: true},
 	"begin_data_source_update":     {openWorld: true},
