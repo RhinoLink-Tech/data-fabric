@@ -18,6 +18,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - Reject DaMeng historical queries by timestamp or SCN as unsupported before contacting the database, instead of returning current rows as historical results (#648).
+- Return an error naming the affected entry when a Hudi operation timeline contains a malformed instant, instead of reporting the operation at the zero time (#656).
 - Keep the unavailable GBase 8t placeholder out of restricted browser onboarding and reject direct create, test, and update requests (#947).
 - Trim one trailing statement terminator before GaussDB batch pagination, recognize dollar-quoted strings (`$$...$$` and `$tag$...$tag$`), refuse multiple statements or trailing non-comment tokens, and keep trailing `--` comments from swallowing the appended page clause (#748).
 - Preserve Keycloak's configured registration profile fields, terms and reCAPTCHA in the optional Data Fabric identity theme.

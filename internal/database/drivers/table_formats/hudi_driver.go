@@ -323,7 +323,7 @@ func (d *HudiDriver) GetOperationTimeline(ctx context.Context, basePath string) 
 		return nil, err
 	}
 
-	return d.parser.GetOperationTimeline(commits), nil
+	return d.parser.GetOperationTimeline(commits)
 }
 
 // RollbackToInstant rolls back to a specific instant
