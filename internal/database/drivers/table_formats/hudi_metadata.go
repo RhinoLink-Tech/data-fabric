@@ -208,11 +208,16 @@ type HudiRecordStats struct {
 	TotalRecords int `json:"totalRecords"`
 }
 
-// GetOperationTimeline creates a timeline of operations
-func (p *HudiMetadataParser) GetOperationTimeline(commits []HudiCommit) []OperationEvent {
+// GetOperationTimeline creates a timeline of operations. It fails on the first
+// commit whose instant time cannot be parsed, rather than reporting that
+// operation at the zero time.
+func (p *HudiMetadataParser) GetOperationTimeline(commits []HudiCommit) ([]OperationEvent, error) {
 	timeline := make([]OperationEvent, len(commits))
 	for i, commit := range commits {
-		timestamp, _ := p.ParseInstantTime(commit.CommitTime)
+		timestamp, err := p.ParseInstantTime(commit.CommitTime)
+		if err != nil {
+			return nil, fmt.Errorf("Hudi timeline entry %d: %w", i, err)
+		}
 		timeline[i] = OperationEvent{
 			Timestamp:  timestamp,
 			Operation:  commit.Operation,
@@ -220,7 +225,7 @@ func (p *HudiMetadataParser) GetOperationTimeline(commits []HudiCommit) []Operat
 			State:      commit.State,
 		}
 	}
-	return timeline
+	return timeline, nil
 }
 
 // OperationEvent represents an operation event
