@@ -344,18 +344,21 @@ func (p *HudiMetadataParser) FormatInstantTime(timestamp time.Time) string {
 	return timestamp.Format("20060102150405") + fmt.Sprintf("%03d", timestamp.Nanosecond()/1000000)
 }
 
-// GetCommitTimeline returns timeline with commit information
-func (p *HudiMetadataParser) GetCommitTimeline(commits []HudiCommit) []CommitTimelineEntry {
+// GetCommitTimeline returns all commits or an error identifying the invalid instant.
+func (p *HudiMetadataParser) GetCommitTimeline(commits []HudiCommit) ([]CommitTimelineEntry, error) {
 	timeline := make([]CommitTimelineEntry, len(commits))
 	for i, commit := range commits {
-		timestamp, _ := p.ParseInstantTime(commit.CommitTime)
+		timestamp, err := p.ParseInstantTime(commit.CommitTime)
+		if err != nil {
+			return nil, fmt.Errorf("Hudi commit timeline entry %d: %w", i, err)
+		}
 		timeline[i] = CommitTimelineEntry{
 			Timestamp: timestamp,
 			Version:   commit.TimestampMs, // Using TimestampMs which is int64 as required by Version field
 			Operation: commit.Operation,
 		}
 	}
-	return timeline
+	return timeline, nil
 }
 
 // GetSavepointAtTime retrieves savepoint at a specific time

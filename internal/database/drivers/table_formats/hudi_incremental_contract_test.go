@@ -327,3 +327,45 @@ func TestGetOperationTimeline(t *testing.T) {
 		})
 	}
 }
+
+func TestHudiCommitTimeline(t *testing.T) {
+	timeline := func(t *testing.T, commits ...HudiCommit) ([]CommitTimelineEntry, error) {
+		t.Helper()
+		driver, err := NewHudiDriver(&HudiConfig{MetadataReader: timelineHudiMetadataReader{commits: commits}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return driver.GetCommitTimeline(context.Background(), "customers")
+	}
+	valid := HudiCommit{CommitTime: "20240101153045123", TimestampMs: 1704123045123, Operation: "UPSERT"}
+	t.Run("preserves reader order and version", func(t *testing.T) {
+		entries, err := timeline(t, valid, HudiCommit{CommitTime: "20240101000000", TimestampMs: 1704067200000, Operation: "INSERT"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []CommitTimelineEntry{
+			{Timestamp: time.Date(2024, 1, 1, 15, 30, 45, 123e6, time.UTC), Version: valid.TimestampMs, Operation: "UPSERT"},
+			{Timestamp: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), Version: 1704067200000, Operation: "INSERT"},
+		}
+		if !reflect.DeepEqual(entries, want) {
+			t.Fatalf("got %#v, want %#v", entries, want)
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		entries, err := timeline(t)
+		if err != nil || entries == nil || len(entries) != 0 {
+			t.Fatalf("got %#v, %v, want empty timeline", entries, err)
+		}
+	})
+	for _, instant := range []string{"", "not-an-instant", "20241301000000"} {
+		t.Run("invalid instant "+instant, func(t *testing.T) {
+			entries, err := timeline(t, valid, HudiCommit{CommitTime: instant})
+			if err == nil || entries != nil {
+				t.Fatalf("got %#v, %v, want no partial timeline and an error", entries, err)
+			}
+			if !strings.Contains(err.Error(), "entry 1") || !strings.Contains(err.Error(), strconv.Quote(instant)) {
+				t.Errorf("error does not identify failed entry and instant: %v", err)
+			}
+		})
+	}
+}
