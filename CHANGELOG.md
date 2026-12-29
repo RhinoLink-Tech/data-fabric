@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 - Give actionable, secret-safe failure guidance for the experimental SQLite snapshot wrapper, while retaining its existing safety checks (#931).
 
 ### Fixed
+- Return an explicit unsupported error from the legacy S3 Iceberg driver's `QueryTable`, instead of reporting a requested snapshot as a successful empty result (#719).
 - Reject DaMeng historical queries by timestamp or SCN as unsupported before contacting the database, instead of returning current rows as historical results (#648).
 - Return an error naming the affected entry when a Hudi operation timeline contains a malformed instant, instead of reporting the operation at the zero time (#656).
 - Keep the unavailable GBase 8t placeholder out of restricted browser onboarding and reject direct create, test, and update requests (#947).

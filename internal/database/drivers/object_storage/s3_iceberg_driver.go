@@ -3,6 +3,7 @@ package object_storage
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/RhinoLink-Tech/data-fabric/internal/database/drivers"
 
@@ -120,14 +121,14 @@ type IcebergMetadata struct {
 	SnapshotID    int64
 }
 
-// QueryTable queries an Iceberg table at a specific snapshot
+// ErrS3IcebergSnapshotQueryUnsupported is returned by QueryTable until snapshot queries are implemented.
+var ErrS3IcebergSnapshotQueryUnsupported = errors.New("s3 iceberg snapshot query is not supported")
+
+// QueryTable queries an Iceberg table at a specific snapshot.
+// Until snapshot queries are implemented, it returns ErrS3IcebergSnapshotQueryUnsupported
+// rather than reporting an unread snapshot as a successful empty result.
 func (d *S3IcebergDriver) QueryTable(ctx context.Context, tablePath string, snapshotID int64) (*IcebergQueryResult, error) {
-	// Query Iceberg table (placeholder)
-	return &IcebergQueryResult{
-		Rows:       []map[string]interface{}{},
-		NumRows:    0,
-		SnapshotID: snapshotID,
-	}, nil
+	return nil, fmt.Errorf("query iceberg table %q at snapshot %d: %w", tablePath, snapshotID, ErrS3IcebergSnapshotQueryUnsupported)
 }
 
 // IcebergQueryResult represents query result
