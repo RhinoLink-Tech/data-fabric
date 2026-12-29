@@ -283,7 +283,7 @@ func (d *HudiDriver) GetCommitTimeline(ctx context.Context, basePath string) ([]
 		return nil, err
 	}
 
-	return d.parser.GetCommitTimeline(commits), nil
+	return d.parser.GetCommitTimeline(commits)
 }
 
 // SupportsIncrementalQuery checks if incremental queries are supported
