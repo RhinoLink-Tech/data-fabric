@@ -1,6 +1,6 @@
 # Data Fabric · 控制 AI Agent 能读哪些数据
 
-[English](README.md) · [官网](https://datafabric.semovix.com/) · [快速开始](#快速开始) · [权限演示](https://datafabric.semovix.com/#permissions) · [产品介绍](#产品能力讲解视频)
+[English](README.md) · [官网](https://datafabric.semovix.com/) · [快速使用](#快速开始) · [快速部署](#快速部署) · [权限演示](https://datafabric.semovix.com/#permissions) · [产品介绍](#产品能力讲解视频)
 
 Data Fabric 是可自托管的只读数据网关。多个 Agent 可通过 **MCP 或 REST** 查询同一数据源，各自只能读取获准的数据，无需持有数据库密码。
 
@@ -17,7 +17,7 @@ Data Fabric 是可自托管的只读数据网关。多个 Agent 可通过 **MCP 
 
 **接入自研应用**　可以直接[通过 REST 查询](docs/api_usage.md#execute-a-query)，也可以参考 [DeepSeek 函数调用示例](examples/deepseek-agent/README.md)，由应用将模型请求转为 MCP 工具调用。
 
-**在本地验证租户隔离**　在 Linux 上安装 Docker Engine、Compose 2.24.4+、Python 3.10+ 和 OpenSSL，然后从仓库根目录运行以下命令。
+**在本地验证租户隔离**　准备好[Linux 运行环境](deploy/sqlite/DEMO-zh.md)，从仓库根目录执行以下命令。
 
 ```sh
 python3 scripts/sqlite/demo.py
@@ -25,7 +25,36 @@ python3 scripts/sqlite/demo.py
 
 同一条查询，Alice 能读到 3 笔示例订单，另一租户的 Bob 会被拒绝。[本地实验](deploy/sqlite/DEMO-zh.md)会构建网关并自动清理临时数据。无需模型密钥。动图中的行列权限需[单独配置](docs/security/table-level-authorization.md)。
 
-**自行部署**　[安装稳定版 v2.1.0](docs/releases/v2.1.0-install-zh.md) · [从源码运行](docs/gateway-guide-zh.md#从源码运行) · [管理数据源](docs/data-source-management-ui-zh.md) · [查看连接器与验证范围](docs/data-source-support.md)
+## 快速部署
+
+**本机开发**　准备 Linux、Docker Engine、Compose 2.24.4+、Python 3.10+、OpenSSL 和 `curl`。从仓库根目录启动实验性 SQLite/Core 网关，服务只监听本机，关闭终端后仍会运行。默认端口为 8080 和 8443。
+
+```sh
+cd deploy/sqlite
+python3 ../../scripts/sqlite/init.py
+docker compose -p data-fabric-sqlite up --build -d --wait
+curl -fsS http://127.0.0.1:8080/health
+```
+
+看到 `"status":"healthy"` 后，[登记只读数据源](docs/data-source-management-ui-zh.md)，连接本机 MCP，再问助手「列出订单表的前 5 条记录，只显示订单号」。
+
+<details>
+<summary>首次使用 · 生成本机令牌、接入数据源和停止服务</summary>
+
+在 `deploy/sqlite` 目录生成有效期为 15 分钟的本机测试令牌，检查当前账号可用的数据源。首次使用时列表可能为空。
+
+```sh
+DF_TOKEN="$(python3 ../../scripts/mcp/onboard.py token --directory . --user local-operator --tenant local)"
+curl -fsS -H "Authorization: Bearer $DF_TOKEN" http://127.0.0.1:8080/api/v1/datasources
+```
+
+1. 在 `http://127.0.0.1:8080/ui/` 使用该令牌，通过只读数据库账号登记测试数据源。令牌和数据库密码不要发到聊天中。
+2. 按[本地客户端指南](docs/performance/sqlite-first-use-zh.md)配置 `https://localhost:8443/mcp`，信任 `tls/tls.crt` 并使用同一令牌。也可直接[调用查询 API](docs/api_usage.md#execute-a-query)。请将上面的订单示例换成已授权的表和字段。
+3. 在当前目录运行 `docker compose -p data-fabric-sqlite down` 停止服务并保留元数据。请妥善保存 `.env` 和密钥。端口被占用时，在启动前修改 `.env` 中的 `API_PORT` 和 `MCP_HTTPS_PORT`，同步替换示例地址。
+
+</details>
+
+**部署稳定版**　按 [v2.1.0 安装指南](docs/releases/v2.1.0-install-zh.md)使用固定镜像和 MySQL 元数据。发布模式下远程 MCP 需要 HTTPS 和 OIDC。[从源码运行](docs/gateway-guide-zh.md#从源码运行) · [查看连接器与验证范围](docs/data-source-support.md)
 
 ## 一次查询如何执行
 

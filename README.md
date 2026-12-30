@@ -1,6 +1,6 @@
 # Data Fabric · Control what AI agents can read
 
-[简体中文](README_zh.md) · [Website](https://datafabric.semovix.com/en/) · [Quick start](#quick-start) · [Permissions demo](https://datafabric.semovix.com/en/#permissions) · [Product video](#product-overview-video)
+[简体中文](README_zh.md) · [Website](https://datafabric.semovix.com/en/) · [Quick start](#quick-start) · [Quick deploy](#quick-deploy) · [Permissions demo](https://datafabric.semovix.com/en/#permissions) · [Product video](#product-overview-video)
 
 Data Fabric is a self-hosted, read-only data gateway. Agents can query the same source over **MCP or REST** with different permissions. Database passwords stay with the gateway.
 
@@ -17,7 +17,7 @@ Data Fabric is a self-hosted, read-only data gateway. Agents can query the same 
 
 **Build your own app.** [Query over REST](docs/api_usage.md#execute-a-query) or see how the [DeepSeek example](examples/deepseek-agent/README.md) turns model requests into MCP tool calls.
 
-**Test tenant isolation locally.** On Linux with Docker Engine, Compose 2.24.4+, Python 3.10+ and OpenSSL, run this command from the repository root.
+**Test tenant isolation locally.** Check the [Linux prerequisites](deploy/sqlite/DEMO.md), then run this command from the repository root.
 
 ```sh
 python3 scripts/sqlite/demo.py
@@ -25,7 +25,36 @@ python3 scripts/sqlite/demo.py
 
 Alice sees three sample orders. Bob runs the same query from another tenant and gets denied. The [local demo](deploy/sqlite/DEMO.md) builds the gateway and cleans up temporary data. No model key is needed. The animation above uses a separate [row and column policy](docs/security/table-level-authorization.md).
 
-**Self-host.** [Install stable v2.1.0](docs/releases/v2.1.0-install.md) · [Run from source](docs/gateway-guide.md#run-from-source) · [Manage data sources](docs/data-source-management-ui.md) · [Check connector support](docs/data-source-support.md)
+## Quick deploy
+
+**Local development.** Use Linux with Docker Engine, Compose 2.24.4+, Python 3.10+, OpenSSL and `curl`. From the repository root, start the experimental SQLite/Core gateway. It stays running in the background and listens only on local ports 8080 and 8443.
+
+```sh
+cd deploy/sqlite
+python3 ../../scripts/sqlite/init.py
+docker compose -p data-fabric-sqlite up --build -d --wait
+curl -fsS http://127.0.0.1:8080/health
+```
+
+Once you see `"status":"healthy"`, [register a read-only source](docs/data-source-management-ui.md), connect your agent to the local MCP server and ask “Show me the first five orders, just the order IDs.”
+
+<details>
+<summary>First use · Get a local token, connect a source, query it and stop the gateway</summary>
+
+In `deploy/sqlite`, create a 15-minute local test token and check the sources available to this identity. An empty list is normal on first use.
+
+```sh
+DF_TOKEN="$(python3 ../../scripts/mcp/onboard.py token --directory . --user local-operator --tenant local)"
+curl -fsS -H "Authorization: Bearer $DF_TOKEN" http://127.0.0.1:8080/api/v1/datasources
+```
+
+1. Use the token at `http://127.0.0.1:8080/ui/` and register a test source with a read-only database account. Keep tokens and database passwords out of chat.
+2. Follow the [local client guide](docs/performance/sqlite-first-use.md) to connect to `https://localhost:8443/mcp`, trust `tls/tls.crt` and use the same token. You can also [query over REST](docs/api_usage.md#execute-a-query). Replace the example orders with a table and fields you can access.
+3. From the same directory, run `docker compose -p data-fabric-sqlite down` to stop the services and keep the metadata. Protect `.env` and your keys. If ports conflict, change `API_PORT` and `MCP_HTTPS_PORT` in `.env` before startup and adjust the URLs above.
+
+</details>
+
+**Stable deployment.** [Install v2.1.0](docs/releases/v2.1.0-install.md) using the pinned image and MySQL metadata. Release-mode remote MCP requires HTTPS and OIDC. [Run from source](docs/gateway-guide.md#run-from-source) · [Check connector support](docs/data-source-support.md)
 
 ## Capabilities
 
