@@ -562,6 +562,15 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 		}
 	}
 
+	enterprise, err := readEnterpriseEndpoint(cfg, workbuddy != nil)
+	if err != nil {
+		return err
+	}
+	tokenValidator, enterpriseRoute, err := enterprise.configure(cfg.MCP.OIDCIssuer, tokenValidator)
+	if err != nil {
+		return err
+	}
+
 	db, err := config.InitDatabase(cfg)
 	if err != nil {
 		return fmt.Errorf("failed to initialize database: %w", err)
@@ -671,6 +680,9 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 	mcpServer := mcp.NewMCPServerWithTableAuthorizer(queryService, datasourceRepo, metadataExtractor, tableAuthorizer, translationManager)
 	mcpServer.SetAuditRecorder(auditStore)
 	mcpServer.SetTablePolicyManager(tablePolicyManager)
+	if err := configureMemberGrants(cfg, mcpServer); err != nil {
+		return err
+	}
 	if strings.TrimSpace(cfg.MCP.Transport) == config.MCPTransportStreamableHTTP {
 		mcpServer.SetDataSourceManagementService(service.NewDataSourceService(datasourceRepo, connPool, database.NewHealthChecker(connPool)))
 		mcpServer.SetSourceConnectivityTester(database.NewHealthChecker(connPool))
@@ -741,7 +753,9 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 		log.Printf("Remote MCP entrance budgets: body %d bytes, %d concurrent requests, rate %d/min",
 			limits.EffectiveBodyBytes(), limits.EffectiveConcurrent(), cfg.Security.RateLimitPerMinute)
 		var handler http.Handler
-		if routing == nil {
+		if enterpriseRoute != nil {
+			handler = mcpServer.StreamableHTTPHandlerWithEnterpriseRoute(tokenValidator, rateLimiter, limits, enterpriseRoute)
+		} else if routing == nil {
 			handler = mcpServer.StreamableHTTPHandlerWithLimits(tokenValidator, rateLimiter, limits)
 		} else {
 			routedTransport, err = mcp.NewOwnerTransport(mcp.OwnerTransportOptions{
@@ -760,7 +774,7 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 				tokenValidator, rateLimiter, limits, routedTransport, queryOwner, cfg.Routing.PolicyRevision, tablePolicyManager,
 			)
 		}
-		if workbuddy != nil {
+		if workbuddy != nil || enterprise != nil {
 			handler = mcp.StrictTenantHTTPHandler(handler)
 		}
 		var discovery func(http.Handler) http.Handler

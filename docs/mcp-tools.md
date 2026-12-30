@@ -105,6 +105,72 @@ connection metadata (host, port, database and ownership) is returned only to
 administrators; ordinary callers receive its identity, type, status and
 `shared_read_only` marker.
 
+### WorkBuddy one-time restricted read
+
+The [ingress settings and rollback guide](workbuddy-permission-release.md) describe the independent switches for the real workflow and the optional demo. Check the live tool list on each connection. If `permission_view` is missing, stop this workflow. Do not substitute a general-purpose SQL tool, cached results or the demo.
+
+When the ingress advertises `permission_view`, use it by default to try row or column restrictions on a shared or personal data source the caller can already read. Discover one table with `list_data_sources`, `list_tables` and `describe_table`. Respect `readable_columns` when present. This flow cannot grant access or change an existing policy.
+
+The view planner supports the PostgreSQL and MySQL protocol families listed in [view_query.go](../internal/mcp/view_query.go). PostgreSQL and MySQL have integration coverage. The connector must support explicit column selection and bound equality parameters. Other dialects fail closed. The preview compares column names and conditions only. The result is a sample of up to five rows, with no cursor or unfiltered records.
+
+| Action | Inputs | Effect |
+| --- | --- | --- |
+| `preview` | `datasource_id`, optional `schema`, `table_name`, `columns`, `hide_columns` and an optional equality filter | Return the before and after projections, any filter and a `preview_id`. No data rows are read. |
+| `confirm` | Only `action` and the latest `preview_id`, after the caller explicitly confirms the displayed scope in a separate turn | Recheck the source and columns, then perform one restricted read returning at most five real rows. |
+| `end` | Only `action` and the pending `preview_id` | Cancel the preview without reading rows. |
+
+Select 1–24 distinct readable column names, including any hidden and filter columns. Omit wildcards. `hide_columns` may be empty but at least one column must remain visible. To filter, supply both `filter_column` and the caller's exact `filter_value` as a string. Hide at least one column or apply a filter. A preview expires after ten minutes. A new preview replaces the previous one for this identity. Confirmation and cancellation each consume the preview. Never retry a failed confirmation with ordinary SQL or silently substitute synthetic data.
+
+### WorkBuddy synthetic permissions (opt-in)
+
+Use synthetic data only when explicitly requested. The WorkBuddy ingress can advertise `permission_demo` when an [isolated sample database](../deploy/mcp/permission-demo/README.md) is configured. It revalidates the caller's upstream MCP session and query scope. The tool accepts no SQL, source ID, row values or target identity. It cannot change a real policy. Only display labels are used to construct a custom example.
+
+| Action | Inputs | Effect |
+| --- | --- | --- |
+| `preview` | Default orders, optional `region` (华东 or 华南) and `columns` including id. Custom previews require `dataset`, `fields`, `filter_field`, `columns` and optionally `region` (A组 or B组). | Return synthetic rows and a short-lived preview ID. For an active demo the baseline is the current restricted view. |
+| `confirm` | `preview_id` after a separate user confirmation | Enforce the proposed read view for ten minutes. A preview is single-use and tied to the authenticated issuer, subject and tenant. |
+| `query` | Optional `columns` | Run a new restricted read. An inaccessible projection fails in full. |
+| `end` | No additional fields | Drop both pending and active demo access for this identity. |
+
+Each account has one process-local demo. A restart ends all demos. Custom previews use 2–24 distinct labels of up to 48 Han characters, ASCII letters, digits or underscores. End a demo before changing datasets. The earlier preview stays in chat history and must contain only synthetic values.
+
+### WorkBuddy member access (opt-in)
+
+These tools change a standing grant for one member on one table. They require
+an assigned `access_manager` with the extra OAuth scope `data-fabric.access.manage`.
+Keep the normal query scope. The manager needs no global `admin` role and
+receives no full policy document.
+
+| Tool | Required | Optional | Behavior |
+| --- | --- | --- | --- |
+| `preview_member_access` | `member`, `table`, `columns` | `row` | Resolve business aliases, check the fields and current grants, then return the impact without publishing. Pass 1–128 distinct column aliases. |
+| `publish_member_access` | `preview_id` | — | Recheck the same actor, tenant, source, grant and policy revision before publishing the saved change. |
+
+On a separate enterprise instance, use OIDC over Streamable HTTP with
+authentication, enforced read-only SQL, auditing and managed table policies
+enabled. Set `mcp.grant_directory_file` in `config.yaml` or
+`MCP_GRANT_DIRECTORY_FILE` to an operator-controlled JSON file (up to 1 MiB).
+The gateway reads it at startup. The tools are disabled when the path is unset.
+See the [directory example](../integrations/workbuddy/QUICKSTART-zh.md#成员授权配置示例).
+Bind signed identities in the same tenant. Each manager can grant only the
+listed members, tables, columns and row conditions. Omit `row` only when the
+user explicitly requests all rows and the table allows `allow_unfiltered`.
+
+For “让小王只能看已发货订单的编号”, preview with
+`{"member":"小王","table":"订单","columns":["编号"],"row":"已发货"}`.
+Read and metadata use the same columns. The service rejects shared read-only
+sources, approval-managed sources, administrator overrides, overlapping broad
+grants and changes that would mix filtered and unfiltered rules on one source.
+
+Explain any replacement before asking for confirmation. If `unchanged` is
+true, stop. Otherwise the client must obtain explicit confirmation in a later
+turn before sending only `{"preview_id":"<returned ID>"}`. The gateway cannot
+verify human confirmation. Each preview is local to one gateway process,
+expires after five minutes and is consumed on the owner's first publish attempt.
+Check for `outcome: activated` and `auditRecorded: true`. On expiry, conflict
+or uncertain delivery, inspect current access and obtain a new preview and
+confirmation before any further change. Never retry automatically.
+
 ### WorkBuddy temporary access (opt-in)
 
 The remote client needs the additional OAuth scope `data-fabric.access.manage`,

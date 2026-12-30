@@ -83,10 +83,11 @@ class PackageTest(unittest.TestCase):
                 self.assertIsNone(archive.testzip())
                 plugin = json.loads(archive.read(".codebuddy-plugin/plugin.json"))
                 self.assertEqual(plugin["dependencies"], {"connectors": ["data-connection-analysis"]})
-                self.assertEqual(plugin["version"], "1.0.7")
+                self.assertEqual(plugin["version"], "1.0.9")
                 self.assertEqual(plugin["skills"], ["./skills/data-fabric-expert"])
                 self.assertEqual(plugin["agentName"], "data-fabric-source-analyst")
                 self.assertEqual(plugin["plugin"], plugin["name"])
+                self.assertEqual(plugin["homepage"], "https://datafabric.semovix.com/")
                 self.assertEqual(len(plugin["tags"]), 3)
                 self.assertEqual(len(plugin["quickPrompts"]), 3)
                 self.assertEqual(plugin["defaultInitPrompt"]["zh"], plugin["quickPrompts"][0]["zh"])
@@ -99,6 +100,9 @@ class PackageTest(unittest.TestCase):
                 agent = archive.read("agents/data-fabric-source-analyst.md").decode()
                 self.assertIn("authorization before live data is accessible", " ".join(agent.split()))
                 self.assertIn("first answer useful questions", agent)
+                frontmatter = agent.split("\n---\n", 1)[0]
+                self.assertIn("skills:\n  - data-fabric-expert\n", frontmatter)
+                self.assertIn("row and column permissions", frontmatter)
                 expert_skill = archive.read("skills/data-fabric-expert/SKILL.md").decode()
                 self.assertIn("two evidence lanes", expert_skill)
                 self.assertIn("产品能力目录（包内静态）", expert_skill)
@@ -110,16 +114,217 @@ class PackageTest(unittest.TestCase):
                 self.assertNotIn("Data Fabric Self-hosted", expert_skill)
                 self.assertNotIn("Data Fabric was not called", expert_skill)
                 self.assertNotIn("access token", archive.read(".codebuddy-plugin/plugin.json").decode().lower())
-                self.assertIn("数据源", plugin["quickPrompts"][0]["zh"])
-                self.assertIn("可读", plugin["quickPrompts"][0]["zh"])
+                self.assertEqual(plugin["quickPrompts"][:2], [
+                    {"zh": "帮我连接数据源，看看有哪些表。", "en": "Connect a data source and show me its tables."},
+                    {"zh": "对比两个库上月的订单总额。", "en": "Compare last month's order totals across two databases."},
+                ])
+                self.assertTrue(all(len(p["zh"]) <= 18 for p in plugin["quickPrompts"]))
+                self.assertEqual(plugin["quickPrompts"][2], {
+                    "zh": "用我的数据试试行列权限。",
+                    "en": "Try row and column permissions on my data.",
+                })
+                workflow = expert_skill.split("## 从专家对话使用数据权限", 1)[1].split(
+                    "## Live discovery and read-only analysis", 1)[0].strip()
+                self.assertIn(workflow, agent)
+                self.assertIn("一次只问一个缺失信息", agent)
+                self.assertIn("未经明确授权不得替换", expert_skill)
+                for term in ("preview_member_access", "publish_member_access", "原样 preview_id",
+                             "不能把姓名、邮箱或登录名直接当作授权主体 ID", "不得退回全局策略"):
+                    self.assertIn(term, agent)
+                self.assertIn("尚未发布", expert_skill)
+                example = json.loads(expert_skill.split("~~~json", 1)[1].split("~~~", 1)[0])
+                row = example["row_rules"][0]
+                self.assertEqual(row["read"], row["metadata"])
+                self.assertEqual(row["read"][0]["columns"], ["id"])
+                self.assertEqual(row["filters"], [{"column":"status", "from":"fixed", "value":"shipped"}])
                 for term in ("readable_columns", "row_filter_enforced", "list_access_requests",
                              "get_access_request", "request_data_access", "review_access_request",
                              "activate_access_grant", "withdraw_access_request", "revoke_data_access",
                              "approved_pending_publication", "尚未提交", "禁止把批准与生效合并",
                              "expected_version", "expected_generation", "validate_table_policy"):
                     self.assertIn(term, expert_skill)
-                self.assertIn("安全向导", plugin["quickPrompts"][1]["zh"])
-                self.assertIn("SQL", plugin["quickPrompts"][2]["zh"])
+                self.assertIn("连接", plugin["quickPrompts"][0]["zh"])
+                self.assertIn("表", plugin["quickPrompts"][0]["zh"])
+                self.assertIn("两个库", plugin["quickPrompts"][1]["zh"])
+                self.assertIn("订单总额", plugin["quickPrompts"][1]["zh"])
+                self.assertEqual([t["zh"] for t in plugin["tags"]], ["数据连接", "跨源分析", "行列权限"])
+                self.assertTrue(plugin["displayDescription"]["zh"].startswith("用自然语言设置表、行、列权限"))
+                for token in ("SQL", "跨库分析", "申请", "审批"):
+                    self.assertIn(token, plugin["displayDescription"]["zh"])
+                for lang in ("zh", "en"):
+                    self.assertEqual(len({p[lang] for p in plugin["quickPrompts"]}), 3)
+                self.assertIn("SQL conversion", expert_skill)
+
+    def test_offline_expert_verification_checks_artifact_and_does_not_echo_contact(self):
+        def load_module(name):
+            spec = importlib.util.spec_from_file_location(name, HERE / (name + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+
+        builder = load_module("build_expert_package")
+        with mock.patch.dict(sys.modules, {"build_expert_package": builder}):
+            verifier = load_module("verify_expert_compatibility")
+        contact = "maintainer@example.com"
+        files = builder.package_files(builder.ONLINE_CONNECTOR_SOURCE, contact)
+        package = io.BytesIO()
+        builder.write_zip(package, files)
+        reference = package.getvalue()
+        with self.assertRaises(ValueError):
+            verifier.compare(reference)
+        with mock.patch.object(verifier, "MARKET_SHA256", hashlib.sha256(reference).hexdigest()):
+            report = verifier.compare(reference)
+            self.assertTrue(report["byte_identical"])
+            self.assertEqual(report["scope"], "offline_archive_only")
+            self.assertNotIn(contact, json.dumps(report))
+            # Two earlier artifacts can share the same version but expose
+            # different workflows. Select by content, never version alone.
+            for has_demo in (True, False):
+                previous = io.BytesIO()
+                with ZipFile(previous, "w") as archive:
+                    archive.writestr(verifier.PLUGIN, json.dumps({
+                        "version": "1.0.7", "quickPrompts": ["a", "b", "c"],
+                    }))
+                    for name in (verifier.AGENT, verifier.SKILL):
+                        archive.writestr(name, "permission_demo" if has_demo else "list_tables")
+                comparison = verifier.compare(reference, previous.getvalue())
+                for target in ("agent", "skill"):
+                    self.assertTrue(comparison["market"]["real_view_in_" + target])
+                    self.assertFalse(comparison["legacy"]["real_view_in_" + target])
+                    self.assertEqual(comparison["legacy"]["demo_in_" + target], has_demo)
+                self.assertNotIn(contact, json.dumps(comparison))
+            with mock.patch.object(builder, "expert_agent", return_value="changed instructions"):
+                self.assertFalse(verifier.compare(reference)["byte_identical"])
+            with self.assertRaises(ValueError):
+                verifier.compare(reference + b"changed")
+
+    def test_permission_view_prefers_authorized_sources_and_never_falls_back_to_samples(self):
+        for workflow in self.expert_access_workflows():
+            view, demo = workflow.split("### 用我的数据试试行列权限。", 1)[1].split(
+                "### 明确要求模拟时才用示例数据", 1)
+            for term in ("默认用本人已获授权的共享或个人数据源", "调用 permission_view",
+                         "缺少工具、无可用来源、范围不符或服务拒绝时，说明原因和一个下一步就停下",
+                         "不自动改用模拟数据或普通查询", "不能复用体验确认",
+                         "list_data_sources、list_tables、describe_table", "推荐一张", "readable_columns",
+                         "禁止抽样、查明细或另行执行 SQL"):
+                self.assertIn(term, view)
+            self.assertIn("只有用户明确要求模拟数据或虚构示例时才进入本节", demo)
+            self.assertIn("缺少工具时说明", demo)
+            self.assertIn("不要编造结果或改走其他工具", demo)
+            self.assertIn("缺少工具或服务拒绝时明确回复", workflow)
+            self.assertIn("当前连接无法修改权限，尚未发布", workflow)
+            self.assertIn("不要切换到其他服务、终端或文件", workflow)
+            self.assertLess(view.index("describe_table"), view.index("action=preview"))
+            for forbidden in ("permission_demo", "action=query", "execute_sql_query", "validate_sql_query",
+                              "publish_table_policy", "preview_member_access", "request_data_access"):
+                self.assertNotIn(forbidden, view)
+
+    def test_permission_view_preview_names_the_projection_and_requires_restrictions(self):
+        for workflow in self.expert_access_workflows():
+            view = workflow.split("### 用我的数据试试行列权限。", 1)[1].split("### 明确要求模拟", 1)[0]
+            for term in ("action=preview、datasource_id、可选 schema、table_name、columns",
+                         "1 至 24 个不重复字段名", "含待隐藏列和筛选列", "不用星号",
+                         "hide_columns", "可为空，至少保留一列", "同时传 filter_column 和 filter_value",
+                         "等值条件，值用字符串", "否则两者都省略", "不猜筛选值",
+                         "隐藏列和筛选行至少选一项", "预览只核对结构，不读明细"):
+                self.assertIn(term, view)
+
+    def test_permission_view_confirms_one_real_read_or_cancels(self):
+        for workflow in self.expert_access_workflows():
+            view = workflow.split("### 用我的数据试试行列权限。", 1)[1].split("### 明确要求模拟", 1)[0]
+            for term in ("限制前后的字段和行条件", "查询一次真实数据，最多 5 行，原有授权不变",
+                         "不展示 preview_id", "只传 action=confirm 和本人最新的原样 preview_id",
+                         "仅在 state=completed", "不得翻页、另查或从历史消息补齐隐藏数据",
+                         "取消待确认的预览时只传 action=end 和原样 preview_id，收到 state=ended 再说明已取消",
+                         "预览十分钟内有效，确认或取消后即失效", "重新预览并确认",
+                         "超时、过期或失败时不自动重试，不得声称查询成功"):
+                self.assertIn(term, view)
+            self.assertLess(view.index("action=preview"), view.index("确认按这个范围查吗"))
+            self.assertLess(view.index("确认按这个范围查吗"), view.index("本人在下一轮明确确认"))
+            self.assertLess(view.index("本人在下一轮明确确认"), view.index("action=confirm"))
+
+    def test_permission_demo_starts_with_preview_and_requires_fresh_confirmation(self):
+        for workflow in self.expert_access_workflows():
+            demo = workflow.split("### 明确要求模拟时才用示例数据", 1)[1].split("### 我能看到", 1)[0]
+            for term in ("普通用户登录", "无需管理角色", "只调用 permission_demo",
+                         "不会修改共享或私人数据源", "不会授权真实成员", "暂不支持权限体验，尚未生效",
+                         '默认只传 `{"action":"preview"}`', "只看华东订单的编号、地区和金额",
+                         "实际返回的三行模拟订单", "只问一次", "尚未生效", "下一轮明确确认原草案",
+                         "action=confirm", "原样 preview_id", "实际受限订单", "越权验证结果",
+                         "不得复述基线里的姓名", "不自动重试确认"):
+                self.assertIn(term, demo)
+            self.assertLess(demo.index('{"action":"preview"}'), demo.index("下一轮明确确认原草案"))
+            self.assertLess(demo.index("下一轮明确确认原草案"), demo.index("action=confirm"))
+            self.assertEqual(demo.count("？"), 1)
+
+    def test_permission_demo_queries_fresh_data_and_resets_safely(self):
+        for workflow in self.expert_access_workflows():
+            demo = workflow.split("### 明确要求模拟时才用示例数据", 1)[1].split("### 我能看到", 1)[0]
+            for term in ("每次追问示例数据都必须重新调用 permission_demo", "action=query",
+                         "可省略 columns", '{"action":"query","columns":["customer"]}', "不得从历史消息、基线或缓存还原受限数据",
+                         "修改范围时重新调用 action=preview", "等待下一轮确认", "华东", "华南",
+                         "非空英文字段数组且必须含 id", "id、region、amount、customer",
+                         "重置时调用 action=end", "十分钟自动到期", "不复用体验确认"):
+                self.assertIn(term, demo)
+            for forbidden in ("publish_table_policy", "preview_member_access", "request_data_access"):
+                self.assertNotIn(forbidden, demo)
+
+    def test_permission_demo_custom_dataset_uses_business_fields(self):
+        for workflow in self.expert_access_workflows():
+            demo = workflow.split("### 明确要求模拟时才用示例数据", 1)[1].split("### 我能看到", 1)[0]
+            examples = [json.loads(fragment) for fragment in re.findall(r"`([{].*?[}])`", demo)]
+            self.assertEqual(examples[0], {"action": "preview"})
+            self.assertEqual(examples[1], {
+                "action": "preview", "dataset": "员工", "fields": ["工号", "部门", "姓名", "薪资"],
+                "filter_field": "部门", "region": "A组", "columns": ["工号", "部门"],
+            })
+            self.assertIn({"action": "query", "columns": ["薪资"]}, examples)
+            for term in ("不追问业务类型", "员工、库存", "2 至 24 个不重复的中英文列名",
+                         "必须属于 fields", "非空子集，无需 id", "“A组”或“B组”", "省略默认为“A组”",
+                         "自定义表使用对应字段原名", "换业务类型先调用 action=end",
+                         "确认旧体验已结束后再预览新主题"):
+                self.assertIn(term, demo)
+
+    def test_permission_demo_limits_real_sources_to_explicit_schema_discovery(self):
+        for workflow in self.expert_access_workflows():
+            demo = workflow.split("### 明确要求模拟时才用示例数据", 1)[1].split("### 我能看到", 1)[0]
+            for term in ("任何主题、任何来源都只用模拟数据", "仅当用户明确要求参照已授权的共享或个人表结构时",
+                         "list_data_sources、list_tables、describe_table", "只取当前身份可见的字段名",
+                         "绝不查询真实数据或执行 SQL", "只把必要的表和列标识符用于模拟",
+                         "严禁传入真实行值、凭据", "不得读取、提交或声称发布真实权限"):
+                self.assertIn(term, demo)
+            for forbidden in ("execute_sql_query", "validate_sql_query", "get_table_policy", "publish_table_policy"):
+                self.assertNotIn(forbidden, demo)
+
+    def test_expert_limits_chinese_queries_to_the_requested_source(self):
+        for workflow in self.expert_access_workflows():
+            query = workflow.split("### 帮我申请", 1)[0]
+            for term in ("所有过程消息和最终结果都用自然、简短的中文", "调用工具前后的进度",
+                         "只检查指定目标", "立即停止", "不调用 list_access_requests",
+                         "只说本次核实的可见范围和一个下一步", "业务订单里能看到金额吗",
+                         "不得转查限时订单", "不要试查隐藏列"):
+                self.assertIn(term, query)
+
+    def test_expert_proposes_minimal_discovery_for_assisted_queries(self):
+        for workflow in self.expert_access_workflows():
+            request = workflow.split("### 帮我申请", 1)[1].split("### 哪些申请", 1)[0]
+            for term in ("用 list_data_sources 将 source_id 与实际名称核对", "核对不成功就停止",
+                         "同一绑定的 read 和 metadata 上限", "尚不可发现或可见性未知",
+                         "先识别字段才能查询", "已确认能发现的列不重复申请", "确认一起申请吗",
+                         'read=["id"]、metadata=["id"]', "明确只申请读取、不申请发现",
+                         "metadata=[]", "授权后也可能无法查询", "不扩大范围或擅自降级提交",
+                         "修改任何范围后必须重新确认", "用户明确确认该草案后才调用 request_data_access"):
+                self.assertIn(term, request)
+            self.assertNotIn("未请求发现时用空数组", request)
+
+    def expert_access_workflows(self):
+        spec = importlib.util.spec_from_file_location("workbuddy_expert", HERE / "build_expert_package.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        for source in (builder.ONLINE_CONNECTOR_SOURCE, builder.SELF_HOSTED_CONNECTOR_SOURCE):
+            files = builder.package_files(source, "maintainer@example.com")
+            for path in ("agents/data-fabric-source-analyst.md", "skills/data-fabric-expert/SKILL.md"):
+                yield files[path].decode().split("## 从专家对话使用数据权限", 1)[1]
 
     def test_expert_covers_onboarding_recovery_and_federated_queries(self):
         with tempfile.TemporaryDirectory() as tmp:

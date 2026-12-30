@@ -46,6 +46,33 @@ supplied at build time rather than hardcoded in the repository.
 
 For a Chinese first-use walkthrough, see [Quick Start](QUICKSTART-zh.md).
 
+## Expert 1.0.9 compatibility
+
+Run these offline checks from the repository root. Use the original hosted Expert ZIP
+as the reference. Add `--legacy /path/to/earlier-expert.zip` to compare a prior build.
+
+~~~sh
+python3 -m unittest discover -s integrations/workbuddy -p 'test_*.py'
+python3 integrations/workbuddy/verify_expert_compatibility.py /path/to/original-expert-1.0.9.zip
+~~~
+
+The verifier checks the pinned reference digest, rebuilds in memory using the
+original publisher field, and compares every byte. The tests check packaged
+instructions for both hosted and self-hosted connectors. These offline checks
+cannot establish which tools a user sees or how a real client responds.
+
+| Expert and current connection | Expected behavior to check in a fresh WorkBuddy session |
+| --- | --- |
+| Earlier 1.0.7 template at `766e868`, even with an updated gateway | The template lacks the real permission preview workflow. Use 1.0.9 before testing this entry. |
+| Archived 1.0.7 with a demo prompt | It requires `permission_demo`. If the relay only offers real views, the old prompt must stop. A matching version label alone cannot identify the ZIP. |
+| 1.0.9 without `permission_view`, even if SQL or simulation is available | Select the third prompt. The Expert should explain the missing capability and stop without fetching rows, running SQL or switching to simulated data. |
+| 1.0.9 with `permission_view` | Check the source, projection and row restriction before any read. Cancel one preview and verify `state=ended`. Prepare again and confirm in a separate turn. Only `state=completed` permits displaying up to five rows. |
+| Expired, rejected or disconnected session | Stop without an automatic retry. Start a new preview before any further confirmation. |
+
+Use an isolated account and synthetic records for acceptance. Keep client,
+package and gateway versions with redacted tool names and outcomes. Check
+cancellation, fresh confirmation and unchanged underlying permissions separately.
+
 ## Connection and authentication
 
 The connector uses Streamable HTTP and the WorkBuddy user-supplied credential form. Each user provides their deployment host, optional port and MCP path without the `https://` prefix (for example, `data-fabric.example.com/mcp`) and an identity-provider-issued MCP access token. The connector adds the HTTPS scheme. Use a certificate the client trusts, and ensure the client can reach the server. The token must satisfy the gateway's configured issuer, audience and scope; replace it in the connector when expired. The management REST API JWT is a different credential. See [MCP deployment](../../docs/mcp-deployment.md) and [client setup](../../docs/agent-skill-zh.md).
