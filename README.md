@@ -1,25 +1,32 @@
-# Data Fabric — Lightweight AI Data Access Gateway
+# Data Fabric · Read-only database access for AI agents
 
-<div align="center">
-  <img src="assets/data-fabric-icon.png" alt="Data Fabric logo" width="140">
-  <p><strong>One lightweight gateway so AI apps can query many enterprise data sources through a shared SQL API — including MCP.</strong></p>
-  <p>
-    <a href="README_zh.md">简体中文</a> ·
-    <a href="#quick-start">Quick Start</a> ·
-    <a href="MCP_SERVER.md">MCP</a> ·
-    <a href="docs/data-source-support.md">Connector catalog</a> ·
-    <a href="https://github.com/RhinoLink-Tech/data-fabric">Star</a>
-  </p>
-  <p>
-    <img src="https://img.shields.io/badge/Go-1.26.1+-00ADD8?logo=go" alt="Go 1.26.1+">
-    <img src="https://img.shields.io/badge/License-Apache--2.0-blue" alt="Apache 2.0">
-    <a href="https://github.com/RhinoLink-Tech/data-fabric/actions/workflows/go.yml"><img src="https://github.com/RhinoLink-Tech/data-fabric/actions/workflows/go.yml/badge.svg" alt="Go CI"></a>
-  </p>
-</div>
+[简体中文](README_zh.md) · [Website](https://datafabric.semovix.com/en/) · [Explore sample orders](https://datafabric.semovix.com/en/#query-demo) · [MCP setup](MCP_SERVER.md) · [Product video](#product-overview-video)
 
-**For:** AI agents, RAG, Text-to-SQL, and analytics assistants that need read access to mixed databases, warehouses, lakehouses, object storage, and files.
+Connect MySQL, PostgreSQL and other sources to a self-hosted gateway. AI agents query authorized data over **MCP or REST**. Database credentials stay with the gateway.
 
-**Not:** a warehouse, ETL platform, vector store, or model / orchestration layer. Data stays in the systems you already run.
+**Can an agent read order amounts if it only has access to shipped order IDs?** See how the [permissions preview](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.2.0-preview.1) filters rows, restricts columns and blocks the next page after revocation. The animation illustrates a self-hosted policy with sample orders.
+
+<img src="assets/data-fabric-policy-en.gif" width="820" alt="Example policy. Read shipped order IDs only. A query including the amount is denied. After revocation the original cursor cannot fetch the next page.">
+
+**Test tenant isolation with one command.** From the repository root on Linux with Docker Engine, Compose 2.24.4+, Python 3.10+ and OpenSSL, run this command.
+
+```sh
+python3 scripts/sqlite/demo.py
+```
+
+This [separate demo](deploy/sqlite/DEMO.md) tests access across tenants. Alice sees three sample orders. Bob belongs to another tenant and gets denied. The script builds the SQLite/Core gateway on first use, then removes its containers and data. No cloud login, model API key or external database is needed.
+
+- **WorkBuddy** — Find the Data Fabric expert, authorize the connector and ask “Which data sources can I access?” [Setup guide in Chinese](integrations/workbuddy/QUICKSTART-zh.md) · [Permissions walkthrough](https://datafabric.semovix.com/en/#permissions)
+- **Self-host** — [Install stable v2.1.0](docs/releases/v2.1.0-install.md) or [build from source](#quick-start). Remote MCP in release mode requires OIDC. Check [connector support](docs/data-source-support.md) before choosing a source.
+
+For RAG and Text-to-SQL applications, your model supplies the query. Data Fabric validates and runs supported read-only SQL against your source systems.
+
+<p>
+  <img src="assets/data-fabric-icon.png" alt="Data Fabric" width="32">
+  <img src="https://img.shields.io/badge/Go-1.26.1+-00ADD8?logo=go" alt="Go 1.26.1+">
+  <img src="https://img.shields.io/badge/License-Apache--2.0-blue" alt="Apache 2.0">
+  <a href="https://github.com/RhinoLink-Tech/data-fabric/actions/workflows/go.yml"><img src="https://github.com/RhinoLink-Tech/data-fabric/actions/workflows/go.yml/badge.svg" alt="Go CI"></a>
+</p>
 
 ## Why teams use it
 

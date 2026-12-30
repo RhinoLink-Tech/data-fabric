@@ -1,25 +1,32 @@
-# Data Fabric：面向 AI 应用的轻量数据接入网关
+# Data Fabric · 让 AI Agent 按权限查询数据库
 
-<div align="center">
-  <img src="assets/data-fabric-icon.png" alt="Data Fabric 图标" width="140">
-  <p><strong>一个轻量网关，让 AI 应用通过统一 SQL API（含 MCP）访问多种企业数据源。</strong></p>
-  <p>
-    <a href="README.md">English</a> ·
-    <a href="#快速开始">快速开始</a> ·
-    <a href="MCP_SERVER.md">MCP</a> ·
-    <a href="docs/data-source-support.md">连接器目录</a> ·
-    <a href="https://github.com/RhinoLink-Tech/data-fabric">Star</a>
-  </p>
-  <p>
-    <img src="https://img.shields.io/badge/Go-1.26.1+-00ADD8?logo=go" alt="Go 1.26.1+">
-    <img src="https://img.shields.io/badge/License-Apache--2.0-blue" alt="Apache 2.0">
-    <a href="https://github.com/RhinoLink-Tech/data-fabric/actions/workflows/go.yml"><img src="https://github.com/RhinoLink-Tech/data-fabric/actions/workflows/go.yml/badge.svg" alt="Go CI"></a>
-  </p>
-</div>
+[English](README.md) · [官网](https://datafabric.semovix.com/) · [试用模拟订单查询](https://datafabric.semovix.com/#query-demo) · [MCP 接入](MCP_SERVER.md) · [产品介绍视频](#产品能力讲解视频)
 
-**适合：** 需要只读访问混合数据库、数仓、湖仓、对象存储和文件的 AI Agent、RAG、Text-to-SQL 与智能分析场景。
+把 MySQL、PostgreSQL 等数据源接入自托管的只读网关，AI Agent 就能通过 **MCP 或 REST** 查询已授权的数据。数据库口令由网关管理。
 
-**不是：** 数仓、ETL、向量库，也不接管模型推理或 AI 编排。数据仍留在你现有系统里。
+**只让 Agent 看已发货的订单号，它还能查金额吗？** 看[权限预览版](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.2.0-preview.1)如何过滤行、限制列，并在撤权后阻止翻页。动图用合成订单演示自托管策略。
+
+<img src="assets/data-fabric-policy-zh.gif" width="820" alt="策略示意。允许读取已发货订单的订单号，要求同时读取金额时拒绝请求，撤销授权后原游标不能继续翻页。">
+
+**本地验证租户隔离**　在已安装 Docker Engine、Compose 2.24.4+、Python 3.10+ 和 OpenSSL 的 Linux 环境中，从仓库根目录运行以下命令。
+
+```sh
+python3 scripts/sqlite/demo.py
+```
+
+[这个实验](deploy/sqlite/DEMO-zh.md)单独验证租户隔离。Alice 能查到 3 笔示例订单，另一租户的 Bob 会被拒绝。首次运行会构建 SQLite/Core 网关，结束后清理临时容器和数据。无需云端账号、模型密钥或外部数据库。
+
+- **在 WorkBuddy 提问**　找到“数据连接与多源分析”专家，按提示授权后问“列出我能访问的数据源”。[接入步骤](integrations/workbuddy/QUICKSTART-zh.md) · [权限演示视频](https://datafabric.semovix.com/#permissions)
+- **自行部署**　[安装稳定版 v2.1.0](docs/releases/v2.1.0-install-zh.md) 或 [从源码启动](#快速开始)。发布模式的远程 MCP 需要 OIDC。选择数据源前请核对[连接器支持范围](docs/data-source-support.md)。
+
+在 RAG 和 Text-to-SQL 应用中，模型提出查询，网关负责校验并执行受支持的只读 SQL。数据保留在原系统中。
+
+<p>
+  <img src="assets/data-fabric-icon.png" alt="Data Fabric" width="32">
+  <img src="https://img.shields.io/badge/Go-1.26.1+-00ADD8?logo=go" alt="Go 1.26.1+">
+  <img src="https://img.shields.io/badge/License-Apache--2.0-blue" alt="Apache 2.0">
+  <a href="https://github.com/RhinoLink-Tech/data-fabric/actions/workflows/go.yml"><img src="https://github.com/RhinoLink-Tech/data-fabric/actions/workflows/go.yml/badge.svg" alt="Go CI"></a>
+</p>
 
 ## 为什么用它
 

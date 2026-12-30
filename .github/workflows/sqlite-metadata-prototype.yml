@@ -196,6 +196,8 @@ jobs:
           grep -q '^--- PASS: TestSQLiteRuntimeRESTMCPRestartAndRestore ' "$RUNNER_TEMP/sqlite-image-acceptance.log"
       - name: Test safe local initialization
         run: python3 -m unittest discover -s scripts/sqlite -p 'test_*.py'
+      - name: Check the disposable tenant demo with the SQLite image
+        run: python3 scripts/sqlite/demo.py --image data-fabric:sqlite-ci --restart
       - name: Run Compose first-use and recovery acceptance
         env:
           DF_SQLITE_RUNTIME_ACCEPTANCE: github-ci

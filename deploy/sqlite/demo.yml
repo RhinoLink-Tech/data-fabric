@@ -1,0 +1,36 @@
+# Overlay for scripts/sqlite/demo.py. All services share one private Docker
+# network. No host ports or external databases are needed.
+services:
+  api:
+    ports: !reset []
+    extra_hosts: !reset []
+    logging: {driver: none}
+  mcp:
+    ports: !reset []
+    extra_hosts: !reset []
+    logging: {driver: none}
+    volumes:
+      - ../../scripts/sqlite/demo_probe.py:/opt/demo_probe.py:ro
+  orders:
+    image: postgres:17-alpine
+    logging: {driver: none}
+    environment:
+      POSTGRES_DB: df_fixture
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        # Keep the bootstrap password inside this disposable instance.
+        export POSTGRES_PASSWORD="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+        test "$${#POSTGRES_PASSWORD}" -eq 64
+        exec docker-entrypoint.sh postgres
+    tmpfs:
+      - /var/lib/postgresql/data:rw,size=256m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "df_fixture"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+networks:
+  default:
+    internal: true
