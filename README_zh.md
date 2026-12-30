@@ -13,7 +13,9 @@ Data Fabric 是可自托管的只读数据网关。多个 Agent 可通过 **MCP 
 
 ## 快速开始
 
-**连接 AI 助手**　选择 [WorkBuddy 专家](integrations/workbuddy/QUICKSTART-zh.md)、[Codex](docs/agent-skill-zh.md#codex)、[Claude Code](docs/mcp-deployment.md#claude-code) 或[其他 MCP 客户端](MCP_SERVER.md)。授权后，试着问「列出我能访问的数据源」。
+**在 WorkBuddy 中使用**　在专家市场搜索「数据连接与多源分析」，打开[专家](integrations/workbuddy/QUICKSTART-zh.md)并按提示授权连接器，然后问「列出我能访问的数据源」。
+
+**连接其他 AI 助手**　将 [Codex](docs/agent-skill-zh.md#codex)、[Claude Code](docs/mcp-deployment.md#claude-code) 或[其他 MCP 客户端](MCP_SERVER.md)连接到你的 Data Fabric 服务。授权后，先让助手列出可用的数据源，再查看一张表的字段。
 
 **接入自研应用**　可以直接[通过 REST 查询](docs/api_usage.md#execute-a-query)，也可以参考 [DeepSeek 函数调用示例](examples/deepseek-agent/README.md)，由应用将模型请求转为 MCP 工具调用。
 
