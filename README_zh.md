@@ -4,17 +4,17 @@
 
 把 MySQL、PostgreSQL 等数据源接入自托管的只读网关，AI Agent 就能通过 **MCP 或 REST** 查询已授权的数据。数据库口令由网关管理。
 
-**两个租户查同一张表，会看到什么？** 在已安装 Docker Engine、Compose 2.24.4+、Python 3.10+ 和 OpenSSL 的 Linux 环境中，从仓库根目录运行一条命令。
+**只让 Agent 看已发货的订单号，它还能查金额吗？** 看[权限预览版](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.2.0-preview.1)如何过滤行、限制列，并在撤权后阻止翻页。动图用合成订单演示自托管策略。
+
+<img src="assets/data-fabric-policy-zh.gif" width="820" alt="策略示意。允许读取已发货订单的订单号，要求同时读取金额时拒绝请求，撤销授权后原游标不能继续翻页。">
+
+**本地验证租户隔离**　在已安装 Docker Engine、Compose 2.24.4+、Python 3.10+ 和 OpenSSL 的 Linux 环境中，从仓库根目录运行以下命令。
 
 ```sh
 python3 scripts/sqlite/demo.py
 ```
 
-Alice 能查到 3 笔示例订单，另一租户的 Bob 会被拒绝。[本地实验](deploy/sqlite/DEMO-zh.md)首次运行会构建 SQLite/Core 网关，结束后清理临时容器和数据。无需云端账号、模型密钥或外部数据库。
-
-**如果只允许助手看已发货的订单号呢？** [v2.2.0-preview.1 权限预览版](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.2.0-preview.1)还支持行列限制和撤权。动图以另一项自托管策略为例，说明读取金额和撤权后翻页时，网关如何处理请求。
-
-<img src="assets/data-fabric-policy-zh.gif" width="820" alt="策略示意。允许读取已发货订单的订单号，要求同时读取金额时拒绝请求，撤销授权后原游标不能继续翻页。">
+[这个实验](deploy/sqlite/DEMO-zh.md)单独验证租户隔离。Alice 能查到 3 笔示例订单，另一租户的 Bob 会被拒绝。首次运行会构建 SQLite/Core 网关，结束后清理临时容器和数据。无需云端账号、模型密钥或外部数据库。
 
 - **在 WorkBuddy 提问**　找到“数据连接与多源分析”专家，按提示授权后问“列出我能访问的数据源”。[接入步骤](integrations/workbuddy/QUICKSTART-zh.md) · [权限演示视频](https://datafabric.semovix.com/#permissions)
 - **自行部署**　[安装稳定版 v2.1.0](docs/releases/v2.1.0-install-zh.md) 或 [从源码启动](#快速开始)。发布模式的远程 MCP 需要 OIDC。选择数据源前请核对[连接器支持范围](docs/data-source-support.md)。

@@ -4,17 +4,17 @@
 
 Connect MySQL, PostgreSQL and other sources to a self-hosted gateway. AI agents query authorized data over **MCP or REST**. Database credentials stay with the gateway.
 
-**Try the same query as two tenants.** From the repository root on Linux with Docker Engine, Compose 2.24.4+, Python 3.10+ and OpenSSL, run this command.
+**Can an agent read order amounts if it only has access to shipped order IDs?** See how the [permissions preview](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.2.0-preview.1) filters rows, restricts columns and blocks the next page after revocation. The animation illustrates a self-hosted policy with sample orders.
+
+<img src="assets/data-fabric-policy-en.gif" width="820" alt="Example policy. Read shipped order IDs only. A query including the amount is denied. After revocation the original cursor cannot fetch the next page.">
+
+**Test tenant isolation with one command.** From the repository root on Linux with Docker Engine, Compose 2.24.4+, Python 3.10+ and OpenSSL, run this command.
 
 ```sh
 python3 scripts/sqlite/demo.py
 ```
 
-Alice sees three sample orders. Bob belongs to another tenant and gets denied. This [local experiment](deploy/sqlite/DEMO.md) builds the SQLite/Core gateway on first use, then removes its containers and data. No cloud login, model API key or external database is needed.
-
-**What if the agent asks for more?** The [v2.2.0-preview.1 permissions preview](https://github.com/RhinoLink-Tech/data-fabric/releases/tag/v2.2.0-preview.1) also lets you limit rows and columns and revoke access between pages. The example below illustrates a separate self-hosted policy.
-
-<img src="assets/data-fabric-policy-en.gif" width="820" alt="Example policy. Read shipped order IDs only. A query including the amount is denied. After revocation the original cursor cannot fetch the next page.">
+This [separate demo](deploy/sqlite/DEMO.md) tests access across tenants. Alice sees three sample orders. Bob belongs to another tenant and gets denied. The script builds the SQLite/Core gateway on first use, then removes its containers and data. No cloud login, model API key or external database is needed.
 
 - **WorkBuddy** — Find the Data Fabric expert, authorize the connector and ask “Which data sources can I access?” [Setup guide in Chinese](integrations/workbuddy/QUICKSTART-zh.md) · [Permissions walkthrough](https://datafabric.semovix.com/en/#permissions)
 - **Self-host** — [Install stable v2.1.0](docs/releases/v2.1.0-install.md) or [build from source](#quick-start). Remote MCP in release mode requires OIDC. Check [connector support](docs/data-source-support.md) before choosing a source.
