@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 296" width="2880" height="888" role="img" aria-labelledby="title desc">
+  <title id="title">一次受控查询</title>
+  <desc id="desc">AI 助手经 MCP 或 REST 向 Data Fabric 发起请求。网关核对身份和权限，只把获准的只读查询交给数据源，按授权返回结果。</desc>
+  <defs>
+    <linearGradient id="screen" x2="0.85" y2="1">
+      <stop stop-color="#184866"/><stop offset="1" stop-color="#0c2036"/>
+    </linearGradient>
+    <linearGradient id="db">
+      <stop stop-color="#86b7ce"/><stop offset=".16" stop-color="#eaf9ff"/><stop offset=".45" stop-color="#cee8f1"/><stop offset="1" stop-color="#69a5bd"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".2" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#c7e8f6"/>
+    </linearGradient>
+    <linearGradient id="gate" x2=".85" y2="1">
+      <stop stop-color="#eefaff"/><stop offset="1" stop-color="#a9d6e7"/>
+    </linearGradient>
+    <linearGradient id="shield" x2=".4" y2="1">
+      <stop stop-color="#00b6a2"/><stop offset="1" stop-color="#006c6a"/>
+    </linearGradient>
+    <pattern id="mesh" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1" fill="#749fb9" opacity=".24"/>
+    </pattern>
+    <radialGradient id="halo"><stop stop-color="#103947"/><stop offset="1" stop-color="#0e1925" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect x=".8" y=".8" width="958.4" height="294.4" rx="20" fill="#0e1925" stroke="#243f53" stroke-width="1.6"/>
+  <ellipse cx="480" cy="120" rx="240" ry="148" fill="url(#halo)"/>
+  <rect x="10" y="10" width="940" height="197" rx="16" fill="url(#mesh)"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <!-- Protocol, authorized statement, and return path -->
+    <path d="M224 98H376M370 92L378 98 370 104" fill="none" stroke="#78d7ff" stroke-width="2.6"/><circle cx="224" cy="98" r="4" fill="#78d7ff"/>
+    <path d="M582 98H734M728 92L736 98 728 104" fill="none" stroke="#78d7ff" stroke-width="2.6"/><circle cx="582" cy="98" r="4" fill="#78d7ff"/>
+    <path d="M378 142H226M232 136L224 142 232 148" fill="none" stroke="#4be4d0" stroke-width="2.6"/><circle cx="378" cy="142" r="4" fill="#4be4d0"/>
+    <path d="M736 142H584M590 136L582 142 590 148" fill="none" stroke="#4be4d0" stroke-width="2.6"/><circle cx="736" cy="142" r="4" fill="#4be4d0"/>
+    <!-- Client -->
+    <g transform="translate(133 0)">
+      <ellipse cy="187" rx="72" ry="8" fill="#749fb9" opacity=".15"/>
+      <rect x="-52" y="52" width="117" height="100" rx="12" fill="url(#gate)" stroke="#5594ad" stroke-width="2"/>
+      <rect x="-71" y="68" width="123" height="98" rx="11" fill="url(#screen)" stroke="#5ba3bf" stroke-width="2.2"/>
+      <path d="M-68 92H50" stroke="#537890" stroke-width="1.3"/>
+      <circle cx="-56" cy="80" r="3.4" fill="#00bde9"/><circle cx="-44" cy="80" r="3.4" fill="#00c6b0"/><circle cx="-32" cy="80" r="3.4" fill="#f5a622"/>
+      <path d="m-47 113 15 13-15 13m24 0h17" fill="none" stroke="#bcfff5" stroke-width="5"/>
+      <path d="M15 109h42a11 11 0 0 1 11 11v24a11 11 0 0 1-11 11H40l-14 12v-12H15a11 11 0 0 1-11-11v-24a11 11 0 0 1 11-11Z" fill="#ebfffc" stroke="#029e91" stroke-width="2.3"/>
+      <path d="M20 126h32m-32 12h20" stroke="#007a70" stroke-width="4"/>
+    </g>
+    <!-- Gateway, using the three signal colors of the Data Fabric mark -->
+    <g transform="translate(480 0)">
+      <ellipse cy="193" rx="82" ry="9" fill="#749fb9" opacity=".2"/>
+      <path d="M-27 45 2 31l59 30v106l-29 17-59-32Z" fill="url(#gate)" stroke="#a3deee" stroke-width="3.6"/>
+      <path d="M32 75 61 61v106l-29 17Z" fill="#397896"/>
+      <path d="M-27 45 32 75l29-14M32 75v109" fill="none" stroke="#184c6d" stroke-width="3.6"/>
+      <path d="M-79 76c51 0 53 39 101 39" stroke="#00ade4" fill="none" stroke-width="7"/>
+      <path d="M-79 154c51 0 53-39 101-39" stroke="#f5a622" fill="none" stroke-width="7"/>
+      <path d="M-79 115H80" stroke="#00b6a2" stroke-width="7"/>
+      <circle cx="-79" cy="76" r="8" fill="#00ade4"/><circle cx="-79" cy="115" r="8" fill="#00b6a2"/><circle cx="-79" cy="154" r="8" fill="#f5a622"/><circle cx="80" cy="115" r="8" fill="#00b6a2"/>
+      <path d="M38 118q13 10 32 12c0 35-6 46-32 60-26-14-32-25-32-60q19-2 32-12Z" fill="url(#shield)" stroke="#d6fff9" stroke-width="3.4"/>
+      <path d="m24 152 10 10 19-21" fill="none" stroke="white" stroke-width="5.4"/>
+    </g>
+    <!-- Source -->
+    <g transform="translate(827 5)">
+      <ellipse cy="187" rx="73" ry="8" fill="#749fb9" opacity=".15"/>
+
+    <path d="M-65 131v37a65 22 0 0 0 130 0v-37Z" fill="url(#db)" stroke="#27627c" stroke-width="1.6"/>
+    <ellipse cy="131" rx="65" ry="22" fill="url(#rim)" stroke="#286887" stroke-width="1.8"/>
+    <path d="M-46 161l16 4" stroke="#568ba1" stroke-width="3.2"/>
+    <circle cx="45" cy="158" r="3.6" fill="#008a88"/>
+    <path d="M-65 94v37a65 22 0 0 0 130 0v-37Z" fill="url(#db)" stroke="#27627c" stroke-width="1.6"/>
+    <ellipse cy="94" rx="65" ry="22" fill="url(#rim)" stroke="#286887" stroke-width="1.8"/>
+    <path d="M-46 124l16 4" stroke="#568ba1" stroke-width="3.2"/>
+    <circle cx="45" cy="121" r="3.6" fill="#1d7ca6"/>
+    <path d="M-65 57v37a65 22 0 0 0 130 0v-37Z" fill="url(#db)" stroke="#27627c" stroke-width="1.6"/>
+    <ellipse cy="57" rx="65" ry="22" fill="url(#rim)" stroke="#286887" stroke-width="1.8"/>
+    <path d="M-46 87l16 4" stroke="#568ba1" stroke-width="3.2"/>
+    <circle cx="45" cy="84" r="3.6" fill="#008a88"/>
+      <ellipse cy="57" rx="46" ry="12" fill="none" stroke="#77b1c6" stroke-width="1.7"/>
+    </g>
+  </g>
+  <g font-family="system-ui, -apple-system, Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" text-anchor="middle">
+    <text x="301" y="82" font-size="19" fill="#78d7ff" font-weight="650">MCP / REST</text>
+    <text x="659" y="82" font-size="19" fill="#78d7ff" font-weight="650">只读 SQL</text>
+    <text x="301" y="173" font-size="18" fill="#4be4d0" font-weight="600">授权范围内的结果</text>
+    <text x="659" y="173" font-size="18" fill="#4be4d0" font-weight="600">查询结果</text>
+    <text x="133" y="231" font-size="23" fill="#f0f6fc" font-weight="700">AI Agent 与应用</text>
+    <text x="133" y="263" font-size="17" fill="#b2ccdf" font-weight="500">MCP 客户端 · REST 应用</text>
+    <text x="480" y="231" font-size="26" fill="#f0f6fc" font-weight="750">Data Fabric</text>
+    <text x="480" y="263" font-size="18" fill="#b2ccdf" font-weight="580">身份验证 · 权限检查 · 审计</text>
+    <text x="827" y="231" font-size="23" fill="#f0f6fc" font-weight="700">数据源</text>
+    <text x="827" y="263" font-size="16" fill="#b2ccdf" font-weight="500">数据库 · 数仓 · 文件等</text>
+  </g>
+</svg>
