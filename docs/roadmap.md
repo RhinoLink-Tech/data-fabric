@@ -8,6 +8,10 @@ Data Fabric is a lightweight, self-hosted data access gateway for AI application
 
 The next increment makes the existing foundation independently adoptable, useful and supportable. Product work selects a first adopter, recurring task and support profile while engineering improves installation, first use, correct results and operation. Model evaluation, actual external adoption and a commercial decision each require their own evidence; synthetic engineering acceptance cannot establish them.
 
+### One source, two agents
+
+[Cross-version acceptance #1020](https://github.com/RhinoLink-Tech/data-fabric/issues/1020) links the existing milestones. [Run the two-agent check](validation/agent-access-check.md) to compare what each identity can read, revoke one grant and test the other agent again. Track [how clients explain partial results](https://github.com/RhinoLink-Tech/data-fabric/issues/1022) and [the work to add a second client](https://github.com/RhinoLink-Tech/data-fabric/issues/1005) separately. Target review dates do not schedule a release.
+
 ## Productization program and follow-ups
 
 The scoped productization tracker [#439](https://github.com/RhinoLink-Tech/data-fabric/issues/439) is closed; conditional follow-ups remain open. The [open-source adoption and product value plan](plans/gateway-delivery.md#productization-program) records priorities, partial delivery gates and conditional proposals. The revised sequence supersedes the standalone-first plan merged in [PR #453](https://github.com/RhinoLink-Tech/data-fabric/pull/453). **Open issues describe planned work, not newly delivered capabilities or demonstrated customer value.**
