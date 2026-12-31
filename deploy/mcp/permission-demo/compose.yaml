@@ -1,0 +1,52 @@
+name: df-permission-demo
+
+services:
+  df-permission-demo:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    # Compose file secrets retain their host UID. Copy them to private tmpfs
+    # before the upstream entrypoint drops root for initialization.
+    tmpfs:
+      - /run/df-private:mode=0700,noexec,nosuid,nodev
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        cat /run/secrets/admin_password > /run/df-private/admin_password
+        cat /run/secrets/reader_password > /run/df-private/reader_password
+        chown -R postgres:postgres /run/df-private
+        exec /usr/local/bin/docker-entrypoint.sh postgres
+    environment:
+      POSTGRES_DB: df_permission_demo
+      POSTGRES_PASSWORD_FILE: /run/df-private/admin_password
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --auth-host=scram-sha-256"
+    secrets:
+      - admin_password
+      - reader_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/10-demo.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U df_demo_reader -d df_permission_demo &&
+          psql -X -U df_demo_reader -d df_permission_demo -Atqc
+          'SELECT count(*) FROM permission_demo.orders' | grep -qx 3
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  default:
+    internal: true
+
+volumes:
+  pgdata:
+
+secrets:
+  admin_password:
+    file: ${DF_DEMO_ADMIN_PASSWORD_FILE:?Set the absolute path to the demo admin password file}
+  reader_password:
+    file: ${DF_DEMO_READER_PASSWORD_FILE:?Set the absolute path to the demo reader password file}

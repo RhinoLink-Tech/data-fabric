@@ -53,7 +53,7 @@ func main() {
 		fatal(fmt.Errorf("output directory must not already exist: %s", absOutput))
 	}
 
-	targets := []string{"./cmd/server", "./cmd/replica-ingress"}
+	targets := []string{"./cmd/server", "./cmd/replica-ingress", "./cmd/workbuddy-ingress"}
 	args := []string{"list", "-deps", "-f", "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}"}
 	args = append(args, targets...)
 	raw, err := exec.Command("go", args...).Output()
@@ -149,7 +149,7 @@ func main() {
 	}
 
 	readme := []byte("# Go dependency license materials\n\n" +
-		"This bundle contains unchanged top-level license, copying, notice, and copyright files for the versioned Go modules imported by ./cmd/server and ./cmd/replica-ingress. See MANIFEST.json for module versions, file paths, and SHA-256 hashes.\n\n" +
+		"This bundle contains unchanged top-level license, copying, notice, and copyright files for the versioned Go modules imported by ./cmd/server, ./cmd/replica-ingress and ./cmd/workbuddy-ingress. See MANIFEST.json for module versions, file paths, and SHA-256 hashes.\n\n" +
 		"The pinned sqlflow.org/gohive module has no top-level license file. Its upstream README license statement is included as evidence; it declares Apache License 2.0, whose complete terms are also shipped at /app/LICENSE. The generator fails closed for any other dependency that lacks license materials.\n\n" +
 		"This is an artifact notice bundle, not a legal compatibility opinion.\n")
 	if err := os.WriteFile(filepath.Join(absOutput, "README.md"), readme, 0o644); err != nil {

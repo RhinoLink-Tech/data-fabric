@@ -10,6 +10,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -tags="${DATA_FABRIC_BUILD_TAGS}" -ldflags="-s -w -X github.com/RhinoLink-Tech/data-fabric/internal/buildinfo.Version=${DATA_FABRIC_VERSION} -X github.com/RhinoLink-Tech/data-fabric/internal/buildinfo.SourceRevision=${DATA_FABRIC_SOURCE_REVISION}" -o /app/main ./cmd/server \
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /app/replica-ingress ./cmd/replica-ingress \
+    && CGO_ENABLED=0 GOOS=linux go build -trimpath -tags="${DATA_FABRIC_BUILD_TAGS}" -ldflags="-s -w" -o /app/workbuddy-ingress ./cmd/workbuddy-ingress \
     && go build -trimpath -o /app/license-bundle-generator ./cmd/license-bundle \
     && /app/license-bundle-generator --output /app/go-third-party-licenses
 
@@ -37,6 +38,7 @@ ENV SQL_TRANSLATION_PYTHON_PATH=/usr/bin/python3 \
 COPY --from=builder --chown=10001:10001 /app/main /app/main
 RUN ln -s /app/main /app/credential-audit
 COPY --from=builder --chown=10001:10001 /app/replica-ingress /app/replica-ingress
+COPY --from=builder --chown=10001:10001 /app/workbuddy-ingress /app/workbuddy-ingress
 COPY --from=builder --chown=10001:10001 /app/configs/config.yaml.example /app/configs/config.yaml.example
 COPY --from=builder --chown=10001:10001 /app/LICENSE /app/LICENSE
 COPY --from=builder --chown=10001:10001 /app/NOTICE /app/NOTICE

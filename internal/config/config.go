@@ -228,6 +228,7 @@ func setDefaults() {
 	viper.SetDefault("sql_translation.python_module_path", "/opt/data-fabric/python")
 	// MCP defaults to local stdio. Remote Streamable HTTP listens on loopback unless direct TLS is configured.
 	viper.SetDefault("mcp.auth_mode", MCPAuthModeLocalJWT)
+	viper.SetDefault("mcp.grant_directory_file", "")
 	viper.SetDefault("mcp.oidc_issuer", "")
 	viper.SetDefault("mcp.oidc_audience", "")
 	viper.SetDefault("mcp.oidc_legacy_audience", "")
@@ -259,6 +260,7 @@ type SQLTranslationConfig struct {
 }
 
 type MCPConfig struct {
+	GrantDirectoryFile      string `mapstructure:"grant_directory_file"`
 	Enabled                 bool   `mapstructure:"enabled"`
 	Transport               string `mapstructure:"transport"`
 	Address                 string `mapstructure:"address"`

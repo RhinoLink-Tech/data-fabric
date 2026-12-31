@@ -47,6 +47,9 @@ var knownToolSafetyHints = map[string]toolSafetyHints{
 	"validate_table_policy":          {readOnly: true, idempotent: true},
 	"list_table_policy_publications": {readOnly: true, idempotent: true},
 
+	"permission_demo":         {openWorld: true},
+	"preview_member_access":   {readOnly: true},
+	"publish_member_access":   {destructive: true, openWorld: true},
 	"list_access_requests":    {readOnly: true, idempotent: true},
 	"get_access_request":      {readOnly: true, idempotent: true},
 	"request_data_access":     {},
