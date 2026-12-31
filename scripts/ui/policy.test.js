@@ -105,6 +105,23 @@ async function setup(options = {}) {
   if (options.access) {
     context.setTimeout = () => 0;
     context.clearTimeout = () => {};
+    if (options.downloads) {
+      const downloads = options.downloads;
+      context.Date = class extends Date {
+        static now() { return Date.parse("2026-12-28T23:59:59.678Z"); }
+      };
+      document.body = new Element("body");
+      document.createElement = (tag) => {
+        const element = new Element(tag);
+        if (tag === "a") element.click = () => downloads.files.push([element.href, element.download]);
+        return element;
+      };
+      context.URL = {
+        createObjectURL(blob) { downloads.created.push(blob); return "blob:fixture"; },
+        revokeObjectURL(url) { downloads.revoked.push(url); },
+      };
+      context.setTimeout = (fn, ms) => { if (!ms) fn(); };
+    }
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../../cmd/server/ui/access.js"), "utf8"), context);
   }
   vm.runInContext(script, context);
@@ -733,4 +750,170 @@ test("late effective permission response is discarded when credentials change", 
   assert.equal(a.$("effectiveResult").children.length,0);
   assert.equal(a.$("effectiveSubject").value,"");
   assert.equal(a.$("effectiveDialog").open,false);
+});
+
+const auditId = "4ecf172a-2622-4e0e-a54f-85d39f0a4698";
+const auditPath = "/api/v1/access-requests/" + auditId + "/audit";
+const auditEvent = { at: "2026-12-28T08:00:00Z", actor: "reader", transport: "mcp-http",
+  operation: "tools/call describe_table", decision: "allow", outcome: "success", policyRevision: "3" };
+function auditReport() {
+  return { review: { requestId: auditId, sourceId: "sales", schema: "public", table: "orders",
+    subject: "reader", scope: "east", read: ["id"], metadata: ["id", "status"], purpose: "PRIVATE",
+    steps: ["pending", "approved_pending_publication", "active"].map((state, i) => ({
+      version: i + 1, state, at: 1700000000 + i, actor: i ? "reviewer" : "reader" })) },
+    coverage: "observed_only", observations: [auditEvent], truncated: false };
+}
+function csvReply(headers = {}) {
+  return new Response("record_type,scope\nreview,east\n", { headers: {
+    "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="access-audit.csv"',
+    "X-Audit-Coverage": "observed_only", "X-Audit-Truncated": "false", ...headers,
+  } });
+}
+async function auditSetup({ read, write } = {}) {
+  const downloads = { files: [], revoked: [], created: [] };
+  const a = await setup({ downloads, access: async (url, req, reply) => {
+    // Auditors need no requester/reviewer assignment.
+    if (url === "/api/v1/access-requests") return reply({ message: "PRIVATE" }, 404);
+    if (url === auditPath && req.method === "GET") return read ? read(reply) : reply(auditReport());
+    if (url === auditPath + "/export" && req.method === "POST" && write) return write(req, reply);
+    throw new Error("unexpected audit request");
+  } });
+  await a.input("bearerToken", "auditor");
+  await a.click("accessTab");
+  a.$("accessAudit").open = true;
+  a.$("accessAudit").dispatch("toggle");
+  const lookup = async () => {
+    await a.input("accessAuditId", " " + auditId.toUpperCase() + " ");
+    await a.click("accessAuditLookup");
+  };
+  return { ...a, lookup, downloads };
+}
+
+test("audit lookup is manual, independent of bindings and limited to one UUID", async () => {
+  const a = await auditSetup();
+  assert.equal(a.calls.length, 1);
+  await a.input("accessAuditId", auditId + "/export");
+  await a.click("accessAuditLookup");
+  await a.click("accessAuditExport");
+  assert.equal(a.calls.length, 1);
+  assert.match(a.$("accessAuditMessage").textContent, /UUID/);
+  await a.lookup();
+  assert.deepEqual(a.calls[1], { url: auditPath, method: "GET", body: null, token: "Bearer auditor" });
+  assert.equal(a.$("accessAuditResult").hidden, false);
+  assert.match(a.$("accessAuditTarget").textContent, /public\.orders.*east/);
+  assert.doesNotMatch(a.$("accessAuditTarget").textContent, /PRIVATE/);
+  assert.match(a.$("accessAuditSteps").children[1].textContent, /已批准 · 待生效/);
+  assert.match(a.$("accessAuditSteps").children[2].textContent, /已生效/);
+  assert.deepEqual(a.$("accessAuditRows").children[0].children.map((cell) => cell.textContent),
+    ["2026-12-28 08:00:00", "MCP HTTP", "reader", auditEvent.operation, "允许", "成功", "3"]);
+  assert.equal(a.$("accessAuditExport").disabled, false);
+  assert.equal(a.calls.length, 2);
+  assert.equal(a.downloads.created.length, 0);
+  assert.equal(a.$("accessAuditTo").value, "2026-12-29T00:00:00");
+  assert.equal(a.$("accessAuditFrom").value, "2026-12-22T00:00:00");
+  await a.click("accessReload");
+  assert.equal(a.$("accessAuditResult").hidden, false);
+  assert.equal(a.calls.filter((r) => r.url.includes("/audit")).length, 1);
+});
+
+test("audit report shows truncation and distinguishes missing events from an unreadable report", async () => {
+  let page = { ...auditReport(), truncated: true, observations: Array(100).fill(auditEvent) };
+  const a = await auditSetup({ read: (reply) => reply(page) });
+  await a.lookup();
+  assert.match(a.$("accessAuditOverview").textContent, /仅显示最近 100 条/);
+  assert.equal(a.$("accessAuditRows").children.length, 100);
+  page = { ...auditReport(), observations: [] };
+  await a.click("accessAuditLookup");
+  assert.equal(a.$("accessAuditWrap").hidden, true);
+  assert.match(a.$("accessAuditOverview").textContent, /暂无已记录/);
+  for (page of [{ ...page, coverage: "complete" }, { ...page, observations: Array(101).fill(auditEvent) },
+    { ...page, review: { ...page.review, requestId: "another" } }]) {
+    await a.click("accessAuditLookup");
+    assert.equal(a.$("accessAuditResult").hidden, true);
+    assert.equal(a.$("accessAuditExport").disabled, true);
+    assert.equal(a.$("accessAuditSteps").children.length, 0);
+  }
+});
+
+test("only explicit export posts the displayed UTC window, then downloads and revokes a single link", async () => {
+  let request;
+  const a = await auditSetup({ write: (req) => { request = req; return csvReply({ "X-Audit-Truncated": "true" }); } });
+  await a.lookup();
+  a.$("accessAuditFrom").value = "2026-12-01T01:00";
+  for (const invalid of ["", "2026-12-01T01:00", "2026-11-01T01:00", "2027-01-01T01:00:01"]) {
+    a.$("accessAuditTo").value = invalid;
+    await a.click("accessAuditExport");
+    assert.match(a.$("accessAuditMessage").textContent, /31 天/);
+    assert.equal(a.calls.length, 2);
+  }
+  a.$("accessAuditTo").value = "2027-01-01T01:00:00";
+  await a.click("accessAuditExport");
+  assert.equal(request.headers["Content-Type"], "application/json");
+  assert.equal(request.headers.Accept, "text/csv");
+  assert.equal(request.redirect, "error");
+  assert.equal(request.cache, "no-store");
+  assert.deepEqual(a.calls[2], { url: auditPath + "/export", method: "POST", token: "Bearer auditor",
+    body: { from: "2026-12-01T01:00:00Z", to: "2027-01-01T01:00:00Z" } });
+  assert.match(a.$("accessAuditMessage").textContent, /最近 100 条/);
+  assert.deepEqual(a.downloads.files, [["blob:fixture", "access-audit.csv"]]);
+  assert.deepEqual(a.downloads.revoked, ["blob:fixture"]);
+  assert.equal(a.downloads.created.length, 1);
+  assert.equal(a.downloads.created[0] instanceof Blob, true);
+});
+
+test("unavailable history, denied export and unexpected file responses never expose errors or start downloads", async () => {
+  let failure = true, result;
+  const a = await auditSetup({
+    read: (reply) => failure ? reply({ message: "PRIVATE" }, 404) : reply(auditReport()),
+    write: () => result,
+  });
+  await a.lookup();
+  assert.equal(a.$("accessAuditExport").disabled, true);
+  assert.match(a.$("accessAuditMessage").textContent, /申请不可用/);
+  failure = false;
+  await a.lookup();
+  for (result of [new Response("PRIVATE", { status: 404 }), new Response("PRIVATE", { status: 503 }),
+    csvReply({ "Content-Type": "text/html" }), csvReply({ "Content-Disposition": "inline" }),
+    csvReply({ "X-Audit-Coverage": "full" }), csvReply({ "X-Audit-Truncated": "unknown" })]) {
+    await a.click("accessAuditExport");
+    assert.match(a.$("accessAuditMessage").textContent, /无法导出/);
+    assert.doesNotMatch(a.$("accessAuditMessage").textContent, /PRIVATE/);
+    assert.equal(a.downloads.created.length, 0);
+    assert.equal(a.$("accessAuditExport").disabled, false);
+  }
+});
+
+test("changing the audit ID, token, tab or disclosure invalidates late responses and pending downloads", async () => {
+  const history = deferred();
+  const stale = await auditSetup({ read: async (reply) => reply(await history.promise) });
+  await stale.lookup();
+  await stale.input("accessAuditId", "");
+  history.resolve(auditReport());
+  await stale.flush();
+  assert.equal(stale.$("accessAuditResult").hidden, true);
+  for (const invalidate of [
+    (a) => a.input("accessAuditId", auditId.replace(/^4/, "5")), (a) => a.input("bearerToken", "other"),
+    (a) => a.click("clearToken"), (a) => a.click("sourcesTab"),
+    (a) => { a.$("accessAudit").open = false; a.$("accessAudit").dispatch("toggle"); },
+  ]) {
+    const file = deferred();
+    const a = await auditSetup({ write: () => {
+      const res = csvReply();
+      res.blob = () => file.promise;
+      return res;
+    } });
+    await a.lookup();
+    await a.click("accessAuditExport");
+    await a.click("accessAuditExport");
+    assert.equal(a.calls.length, 3);
+    assert.equal(a.$("accessAuditExport").disabled, true);
+    await invalidate(a);
+    file.resolve(new Blob(["PRIVATE"]));
+    await a.flush();
+    assert.equal(a.downloads.created.length, 0);
+    assert.equal(a.$("accessAuditResult").hidden, true);
+    assert.equal(a.$("accessAuditRows").children.length, 0);
+    assert.equal(a.$("accessAuditSteps").children.length, 0);
+    assert.equal(a.$("accessAuditMessage").hidden, true);
+  }
 });

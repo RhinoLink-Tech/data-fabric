@@ -27,7 +27,7 @@ tags:
   - name: Queries
     description: Query execution endpoints
   - name: Audit
-    description: Admin-only access audit events and write gaps
+    description: Global audit diagnostics and tenant-scoped request evidence
   - name: Databases
     description: Database connection test endpoints
 
@@ -565,6 +565,77 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /access-requests/{id}/audit/export:
+    post:
+      tags: [Audit]
+      summary: Export a bounded CSV for one temporary access request
+      operationId: exportAccessRequestAudit
+      description: |
+        Requires approvals, access auditing, and an authenticated caller holding
+        both access_auditor and access_audit_exporter in the request tenant.
+        The admin role does not substitute for either. No query parameters.
+        UTC window [from, to), at most 31 days. Include the scope, in-window
+        review steps, then up to 100 recent related observations. A synchronous
+        export preparation receipt must persist before the server sends CSV.
+        No missing events are replayed. Never interpret an empty result as
+        proof of inactivity.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [from, to]
+              properties:
+                from:
+                  type: string
+                  format: date-time
+                  description: Inclusive UTC start, Z suffix and up to three fractional digits.
+                to:
+                  type: string
+                  format: date-time
+                  description: Exclusive UTC end, Z suffix and up to three fractional digits.
+            example:
+              from: '2026-12-01T00:00:00Z'
+              to: '2026-12-08T00:00:00Z'
+      responses:
+        '200':
+          description: UTF-8 CSV with a header and scope row, even when there are no observations.
+          headers:
+            Content-Disposition:
+              required: true
+              schema: { type: string, example: 'attachment; filename="access-audit.csv"' }
+            Cache-Control:
+              required: true
+              schema: { type: string, enum: [no-store] }
+            X-Audit-Coverage:
+              required: true
+              schema: { type: string, enum: [observed_only] }
+            X-Audit-Truncated:
+              required: true
+              schema: { type: boolean }
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        '400':
+          description: Invalid content type, unknown or repeated fields, or invalid time window.
+        '401':
+          description: No valid authentication.
+        '404':
+          description: Resource unavailable or caller lacks the requested scope.
+        '413':
+          description: Request exceeds the server body limit.
+        '503':
+          description: Evidence unavailable or synchronous receipt failed. No file is sent.
 
   /audit/events:
     get:
@@ -1362,6 +1433,9 @@ components:
       type: object
       required: [id, transport, operation, decision, outcome, durationMs, rowsReturned, occurredAt]
       properties:
+        accessRequestId: { type: string, format: uuid }
+        exportFrom: { type: string, format: date-time, description: Inclusive start on export preparation receipts. }
+        exportTo: { type: string, format: date-time, description: Exclusive end on export preparation receipts. }
         id: { type: string, format: uuid }
         correlationId: { type: string }
         actorId: { type: string }

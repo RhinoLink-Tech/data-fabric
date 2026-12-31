@@ -32,12 +32,16 @@
     $("accessItems").replaceChildren(); $("accessReload").disabled = false;
     $("accessSummary").textContent = "请填写身份令牌，再读取申请范围。";
   }
-  async function request(path, body, bearer) {
-    const headers = { Authorization: "Bearer " + bearer, Accept: "application/json" };
+  async function send(path, body, bearer, accept = "application/json") {
+    const headers = { Authorization: "Bearer " + bearer, Accept: accept };
     const options = { method: body ? "POST" : "GET", headers, cache: "no-store", credentials: "same-origin" };
     if (body) { headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
     if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) options.signal = AbortSignal.timeout(15000);
-    const response = await fetch("/api/v1/access-requests" + path, options);
+    if (path.includes("/audit")) options.redirect = "error";
+    return fetch("/api/v1/access-requests" + path, options);
+  }
+  async function request(path, body, bearer) {
+    const response = await send(path, body, bearer);
     if (!response.ok) {
       if (response.status === 409) throw new Error("申请状态已变化，或同一对象已有申请。请刷新后核对。");
       if (response.status === 400) throw new Error("请求未通过校验，请核对字段、用途和有效时长。");
@@ -184,6 +188,164 @@
     void change("", { source_id, subject, kind, schema, table, row_scope, expected_generation, read, metadata, purpose,
       valid_from, expires_at: valid_from + seconds });
   });
+  // Audit readers may have no binding in the separate application list.
+  let audit = null;
+  const auditId = () => $("accessAuditId").value.trim().toLowerCase();
+  const auditCurrent = (session) => audit === session && $("accessAudit").open &&
+    session.id === auditId() && session.bearer === token();
+  const utcInput = (date) => date.toISOString().slice(0, 19);
+  const utcLabel = (value) => utcInput(new Date(value)).replace("T", " ");
+  function auditMessage(text = "", warning = false) {
+    const node = $("accessAuditMessage");
+    node.textContent = text;
+    node.hidden = !text;
+    node.className = "policy-history-message" + (warning ? " audit-warning" : "");
+  }
+  function auditBusy(pending) {
+    $("accessAuditLookup").disabled = pending;
+    $("accessAuditExport").disabled = pending || !audit?.ready;
+    $("accessAuditFrom").disabled = pending;
+    $("accessAuditTo").disabled = pending;
+  }
+  function clearAudit() {
+    audit = null;
+    $("accessAuditResult").hidden = true;
+    $("accessAuditWrap").hidden = true;
+    $("accessAuditTarget").textContent = "";
+    $("accessAuditOverview").textContent = "";
+    $("accessAuditSteps").replaceChildren();
+    $("accessAuditRows").replaceChildren();
+    $("accessAuditFrom").value = "";
+    $("accessAuditTo").value = "";
+    auditBusy(false);
+    auditMessage();
+  }
+  function closeAudit() {
+    clearAudit();
+    $("accessAuditId").value = "";
+    $("accessAudit").open = false;
+  }
+  function auditError(status, exporting) {
+    if (status === 401) return "令牌无效或已过期，请重新填写。";
+    if (status === 403 || status === 404) return exporting
+      ? "无法导出该申请，请核对审计查看和导出权限。" : "申请不可用，请核对编号及本租户的审计权限。";
+    if (status === 400 && exporting) return "请核对导出时间范围。";
+    return exporting ? "暂时无法导出审计记录，请稍后重试。" : "暂时无法读取申请审计，请稍后重试。";
+  }
+  function renderAudit({ review, observations, truncated, coverage }, id) {
+    if (coverage !== "observed_only" || typeof truncated !== "boolean" || review.requestId !== id ||
+        !Array.isArray(review.steps) || !review.steps.length || review.steps.length > 4 ||
+        !Array.isArray(observations) || observations.length > 100) throw new Error();
+    const steps = review.steps.map((step) => {
+      if (!Number.isSafeInteger(step.at) || !Object.hasOwn(states, step.state)) throw new Error();
+      return el("li", "", [utcLabel(step.at * 1000), states[step.state], step.actor || "—"].join(" · "));
+    });
+    const transports = { rest: "REST", "mcp-http": "MCP HTTP", "mcp-stdio": "MCP stdio" };
+    const decisions = { allow: "允许", deny: "拒绝", error: "错误" };
+    const outcomes = { success: "成功", denied: "拒绝", failed: "失败" };
+    const rows = observations.map((event) => {
+      const row = el("tr", "");
+      const values = [utcLabel(event.at), Object.hasOwn(transports, event.transport) ? transports[event.transport] : "其他",
+        event.actor, event.operation, Object.hasOwn(decisions, event.decision) ? decisions[event.decision] : "—",
+        Object.hasOwn(outcomes, event.outcome) ? outcomes[event.outcome] : "—", event.policyRevision];
+      for (const value of values) row.appendChild(el("td", "", value || "—"));
+      return row;
+    });
+    const target = [review.sourceId, [review.schema, review.table].filter(Boolean).join("."), review.subject].join(" · ");
+    $("accessAuditTarget").textContent = target + " · 行范围 " + review.scope +
+      "\n申请读取 " + (review.read.join("、") || "无") + " · 发现字段 " + (review.metadata.join("、") || "无");
+    $("accessAuditSteps").replaceChildren(...steps);
+    $("accessAuditRows").replaceChildren(...rows);
+    $("accessAuditWrap").hidden = !rows.length;
+    $("accessAuditOverview").textContent = truncated ? "仅显示最近 " + rows.length + " 条，更早的访问记录已省略。"
+      : rows.length ? "已记录 " + rows.length + " 条访问事件，最多显示 100 条。" : "暂无已记录的访问事件。";
+    // The end is exclusive. Include events in the current, partially elapsed second.
+    const end = Math.floor(Date.now() / 1000) * 1000 + 1000;
+    $("accessAuditFrom").value = utcInput(new Date(end - 7 * 86400000));
+    $("accessAuditTo").value = utcInput(new Date(end));
+    $("accessAuditResult").hidden = false;
+  }
+  async function lookupAudit() {
+    if (!$("accessAudit").open || $("accessAuditLookup").disabled) return;
+    clearAudit();
+    const id = auditId(), bearer = token();
+    if (!bearer) return auditMessage("请先填写审计员令牌。", true);
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)) return auditMessage("请填写完整的申请 UUID。", true);
+    const session = { id, bearer, ready: false };
+    audit = session;
+    auditBusy(true);
+    auditMessage("正在读取申请审计…");
+    try {
+      const response = await send("/" + id + "/audit", null, bearer);
+      if (!auditCurrent(session)) return;
+      if (!response.ok) return auditMessage(auditError(response.status, false), true);
+      const data = await response.json();
+      if (!auditCurrent(session)) return;
+      renderAudit(data, id);
+      session.ready = true;
+      auditMessage();
+    } catch (_) {
+      if (auditCurrent(session)) auditMessage(auditError(0, false), true);
+    } finally {
+      if (audit === session) auditBusy(false);
+    }
+  }
+  function exportDate(value) {
+    const input = value.length === 16 ? value + ":00" : value;
+    const date = new Date(input + "Z");
+    return Number.isFinite(date.getTime()) && utcInput(date) === input && date.getUTCFullYear() >= 1000 ? date : null;
+  }
+  async function exportAudit() {
+    const session = audit;
+    if (!session?.ready || !auditCurrent(session) || $("accessAuditExport").disabled) return;
+    const from = exportDate($("accessAuditFrom").value), to = exportDate($("accessAuditTo").value);
+    if (!from || !to || from >= to || to - from > 31 * 86400000) {
+      return auditMessage("请选择有效的起止时间，结束时间须晚于开始时间，范围最长 31 天。", true);
+    }
+    auditBusy(true);
+    auditMessage("正在准备审计文件…");
+    try {
+      const body = { from: utcInput(from) + "Z", to: utcInput(to) + "Z" };
+      const response = await send("/" + session.id + "/audit/export", body, session.bearer, "text/csv");
+      if (!auditCurrent(session)) return;
+      if (!response.ok) return auditMessage(auditError(response.status, true), true);
+      const h = response.headers;
+      const truncated = h.get("X-Audit-Truncated");
+      if (response.status !== 200 || !/^text\/csv;\s*charset=utf-8$/i.test(h.get("Content-Type")) ||
+          h.get("Content-Disposition") !== 'attachment; filename="access-audit.csv"' ||
+          h.get("X-Audit-Coverage") !== "observed_only" || !["true", "false"].includes(truncated)) throw new Error();
+      const blob = await response.blob();
+      if (!auditCurrent(session)) return;
+      if (!blob.size) throw new Error();
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(blob);
+      try {
+        link.href = url;
+        link.download = "access-audit.csv";
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+      }
+      auditMessage(truncated === "true" ? "已请求下载。文件只包含所选时间内最近 100 条访问事件，请缩短范围查看其余记录。"
+        : "已请求下载。文件仅包含本次查到的记录。", truncated === "true");
+    } catch (_) {
+      if (auditCurrent(session)) auditMessage(auditError(0, true), true);
+    } finally {
+      if (audit === session) auditBusy(false);
+    }
+  }
+  $("accessAuditId").addEventListener("input", clearAudit);
+  $("accessAuditId").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) void lookupAudit();
+  });
+  $("accessAuditLookup").addEventListener("click", lookupAudit);
+  $("accessAuditExport").addEventListener("click", exportAudit);
+  $("accessAudit").addEventListener("toggle", () => { if (!$("accessAudit").open) closeAudit(); });
+  $("bearerToken").addEventListener("input", closeAudit);
+  $("clearToken").addEventListener("click", closeAudit);
+  window.addEventListener("pagehide", closeAudit);
   $("accessReload").addEventListener("click", () => void load());
   $("accessClose").addEventListener("click", close);
   $("accessCancel").addEventListener("click", close);
@@ -194,5 +356,5 @@
   });
   $("clearToken").addEventListener("click", reset);
   window.addEventListener("pagehide", reset);
-  window.accessRequests = { load };
+  window.accessRequests = { load, closeAudit };
 })();

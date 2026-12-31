@@ -26,24 +26,27 @@ const (
 // Event contains identifiers and outcomes only. SQL text, bind values,
 // credentials, and result rows are never persisted.
 type Event struct {
-	AccessRequestID  string    `json:"accessRequestId,omitempty" gorm:"size:36;index"`
-	ID               string    `json:"id" gorm:"type:char(36);primaryKey"`
-	CorrelationID    string    `json:"correlationId,omitempty" gorm:"size:128;index"`
-	ActorID          string    `json:"actorId,omitempty" gorm:"size:255;index"`
-	TenantID         string    `json:"tenantId,omitempty" gorm:"size:255;index"`
-	Transport        string    `json:"transport" gorm:"size:32;not null;index"`
-	Operation        string    `json:"operation" gorm:"size:255;not null;index"`
-	DataSourceID     string    `json:"dataSourceId,omitempty" gorm:"size:255;index"`
-	Tables           []string  `json:"tables,omitempty" gorm:"serializer:json;type:json"`
-	QueryFingerprint string    `json:"queryFingerprint,omitempty" gorm:"size:64"`
-	PolicyRevision   string    `json:"policyRevision,omitempty" gorm:"size:64;index"`
-	Decision         string    `json:"decision" gorm:"size:16;not null;index"`
-	ReasonCode       string    `json:"reasonCode,omitempty" gorm:"size:128"`
-	Outcome          string    `json:"outcome" gorm:"size:16;not null;index"`
-	StatusCode       int       `json:"statusCode,omitempty"`
-	DurationMS       int64     `json:"durationMs"`
-	RowsReturned     int64     `json:"rowsReturned"`
-	OccurredAt       time.Time `json:"occurredAt" gorm:"not null;index"`
+	// Only an export preparation receipt carries a requested time window.
+	ExportFrom       *time.Time `json:"exportFrom,omitempty"`
+	ExportTo         *time.Time `json:"exportTo,omitempty"`
+	AccessRequestID  string     `json:"accessRequestId,omitempty" gorm:"size:36;index"`
+	ID               string     `json:"id" gorm:"type:char(36);primaryKey"`
+	CorrelationID    string     `json:"correlationId,omitempty" gorm:"size:128;index"`
+	ActorID          string     `json:"actorId,omitempty" gorm:"size:255;index"`
+	TenantID         string     `json:"tenantId,omitempty" gorm:"size:255;index"`
+	Transport        string     `json:"transport" gorm:"size:32;not null;index"`
+	Operation        string     `json:"operation" gorm:"size:255;not null;index"`
+	DataSourceID     string     `json:"dataSourceId,omitempty" gorm:"size:255;index"`
+	Tables           []string   `json:"tables,omitempty" gorm:"serializer:json;type:json"`
+	QueryFingerprint string     `json:"queryFingerprint,omitempty" gorm:"size:64"`
+	PolicyRevision   string     `json:"policyRevision,omitempty" gorm:"size:64;index"`
+	Decision         string     `json:"decision" gorm:"size:16;not null;index"`
+	ReasonCode       string     `json:"reasonCode,omitempty" gorm:"size:128"`
+	Outcome          string     `json:"outcome" gorm:"size:16;not null;index"`
+	StatusCode       int        `json:"statusCode,omitempty"`
+	DurationMS       int64      `json:"durationMs"`
+	RowsReturned     int64      `json:"rowsReturned"`
+	OccurredAt       time.Time  `json:"occurredAt" gorm:"not null;index"`
 }
 
 func (Event) TableName() string { return "audit_events" }
