@@ -446,10 +446,11 @@ class DataFabricFunctions:
                 isinstance(value, str) and value
                 for value in (server_query_id, slug, token)
             ):
-                return {
-                    "error": "The result advertises another page but is missing continuation state.",
-                    "partial": True,
-                }
+                error = "The result advertises another page but is missing continuation state."
+                if result_id is not None:
+                    self.cursors.pop(result_id, None)
+                    error += " Start a new query."
+                return {"error": error, "partial": True}
             if result_id is None:
                 result_id = f"result_{self.next_result_number}"
                 self.next_result_number += 1
