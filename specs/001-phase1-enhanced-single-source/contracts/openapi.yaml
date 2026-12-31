@@ -4,7 +4,7 @@ info:
   description: |
     HTTP API for managing configured data sources and executing read-only batch queries.
     SQL execution uses POST /fetch. The /query routes validate SQL and expose query
-    statistics and per-user history. Administrators can review access audit events.
+    statistics and per-user history. Administrators can review access audit events and observed write failures.
     Driver support is described in the repository
     documentation and is not inferred from registry names alone.
   version: 1.2.0
@@ -27,7 +27,7 @@ tags:
   - name: Queries
     description: Query execution endpoints
   - name: Audit
-    description: Admin-only access audit events
+    description: Admin-only access audit events and write gaps
   - name: Databases
     description: Database connection test endpoints
 
@@ -637,6 +637,69 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /audit/gaps:
+    get:
+      tags:
+        - Audit
+      summary: List observed gaps in audit writes
+      description: |
+        Available when auditing is enabled. A verified global admin role is
+        required even when management API authentication is disabled.
+        This endpoint accepts no query parameters. It returns at most 50
+        summaries across all tenants, ordered by most recent failure first.
+        The list combines this node's observations with persisted summaries
+        within the retention window. Missing observations are possible.
+        An empty response does not establish that the audit trail is complete.
+      operationId: listAuditGaps
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Recent observations, including open and recovered gaps
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/AuditGapsNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditGapsResponse'
+        '400':
+          description: The query string must be empty
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/AuditGapsNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid Bearer token
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/AuditGapsNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Caller does not have the global admin role
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/AuditGapsNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Audit gap history is unavailable
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/AuditGapsNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /databases/test/{id}:
     get:
       tags:
@@ -679,6 +742,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
 
 components:
+  headers:
+    AuditGapsNoStore:
+      required: true
+      schema: { type: string, enum: [no-store] }
   schemas:
     DataSourceType:
       type: string
@@ -1335,6 +1402,52 @@ components:
           enum: [true]
         data:
           $ref: '#/components/schemas/AuditEventsData'
+        correlationId: { type: string }
+        timestamp: { type: string, format: date-time }
+
+    AuditWriteGap:
+      type: object
+      additionalProperties: false
+      required: [transport, failedWrites, firstFailureAt, lastFailureAt, recoveredAt]
+      properties:
+        transport: { type: string, enum: [rest, mcp-http, mcp-stdio, other] }
+        failedWrites:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Number of observed failed writes in this summary.
+        firstFailureAt: { type: string, format: date-time, description: First observed failure in UTC. }
+        lastFailureAt: { type: string, format: date-time, description: Last observed failure in UTC. }
+        recoveredAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            UTC time of a later successful write for this transport.
+            Null means no recovery has been observed. Recovery does not
+            restore missing events.
+
+    AuditGapsData:
+      type: object
+      required: [gaps, truncated, retentionDays]
+      properties:
+        gaps:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AuditWriteGap'
+        truncated:
+          type: boolean
+          description: More observations were available than the response limit.
+        retentionDays: { type: integer, minimum: 1 }
+
+    AuditGapsResponse:
+      type: object
+      required: [success, data, correlationId, timestamp]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data:
+          $ref: '#/components/schemas/AuditGapsData'
         correlationId: { type: string }
         timestamp: { type: string, format: date-time }
 

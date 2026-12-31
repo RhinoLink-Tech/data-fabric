@@ -252,6 +252,8 @@ func startHTTPServer(cfg *config.Config, vault *security.CredentialVault) error 
 	// Query sessions and cursors are closed before connection pools and the
 	// metadata database unwind (#32).
 	defer closeGatewayResources(db, connPool)
+	stopGapWriter := startAuditGapWriter(auditStore, 5*time.Second)
+	defer stopGapWriter()
 	healthChecker := database.NewHealthChecker(connPool)
 
 	// Initialize security
@@ -457,6 +459,42 @@ func initializeAuditStore(db *gorm.DB, cfg *config.Config) (*auditlog.Store, err
 	return store, nil
 }
 
+// Register before the async recorder so the final flush runs after its drain
+// and while the metadata database is still available.
+func startAuditGapWriter(store *auditlog.Store, interval time.Duration) func() {
+	if store == nil {
+		return func() {}
+	}
+	flush := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return store.FlushGaps(ctx)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		failing := false
+		for {
+			select {
+			case <-stop:
+				if err := flush(); err != nil {
+					log.Print("audit gap summaries could not be saved before shutdown")
+				}
+				return
+			case <-ticker.C:
+				err := flush()
+				if err != nil && !failing {
+					log.Print("audit gap summaries pending, will retry")
+				}
+				failing = err != nil
+			}
+		}
+	}()
+	return func() { close(stop); <-done }
+}
+
 func startAuditRetentionMaintenance(parent context.Context, store *auditlog.Store) func() {
 	if store == nil {
 		return func() {}
@@ -614,6 +652,8 @@ func startMCPServer(cfg *config.Config, vault *security.CredentialVault) error {
 	// The query lifecycle cleanup below runs before connection pools and the
 	// metadata database are closed (#32).
 	defer closeGatewayResources(db, connPool)
+	stopGapWriter := startAuditGapWriter(auditStore, 5*time.Second)
+	defer stopGapWriter()
 	tableAuthorizer := security.NewTableAuthorizerWithRowSources(cfg.TableAuthorization, datasourceRepo.GetForRevalidation)
 	tablePolicyManager, err := newTablePolicyManager(db, cfg, tableAuthorizer)
 	if err != nil {

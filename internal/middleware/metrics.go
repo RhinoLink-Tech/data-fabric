@@ -476,7 +476,7 @@ func RecordAuditPersistenceFailure(transport string) {
 	if metrics == nil {
 		return
 	}
-	metrics.AuditPersistenceFailures.WithLabelValues(normalizeAuditTransport(transport)).Inc()
+	metrics.AuditPersistenceFailures.WithLabelValues(AuditTransportLabel(transport)).Inc()
 }
 
 // UpdateConnectionPoolMetrics updates aggregate connection pool gauges by driver type.
@@ -605,7 +605,8 @@ func normalizeQueryAdmissionReason(reason string) string {
 	}
 }
 
-func normalizeAuditTransport(transport string) string {
+// AuditTransportLabel bounds transport names in both metrics and write gap reports.
+func AuditTransportLabel(transport string) string {
 	switch strings.ToLower(strings.TrimSpace(transport)) {
 	case "rest":
 		return "rest"

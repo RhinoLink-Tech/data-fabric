@@ -97,6 +97,21 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
           <div id="policyHistoryMessage" class="policy-history-message">读取策略后可查看最近的发布记录。</div>
           <div id="policyHistoryWrap" class="table-wrap" hidden><table><thead><tr><th>版本</th><th>操作人</th><th>结果</th><th>时间</th></tr></thead><tbody id="policyHistoryRows"></tbody></table></div>
         </section>
+        <details class="card policy-history audit-gaps" id="auditGaps">
+          <summary id="auditGapsToggle">审计写入缺口 <span>仅全局管理员可查看</span></summary>
+          <div class="card-head">
+            <p id="auditGapsScope">查看保留期内本节点观测到的缺口和已保存的缺口，最多 50 条。时间均为 UTC。</p>
+            <button id="auditGapsReload" class="button secondary" type="button" aria-controls="auditGapsWrap">查看缺口</button>
+          </div>
+          <p class="policy-history-message">恢复时间表示同一节点的该通道再次写入成功。缺失的事件不会自动补录，未发现缺口也不能证明审计记录完整。</p>
+          <p id="auditGapsMessage" class="policy-history-message" role="status" aria-live="polite" hidden></p>
+          <div id="auditGapsWrap" class="table-wrap" role="region" aria-label="审计写入缺口明细，时间均为 UTC" tabindex="0" hidden>
+            <table>
+              <thead><tr><th>通道</th><th>失败次数</th><th>首次失败</th><th>最近失败</th><th>恢复时间</th></tr></thead>
+              <tbody id="auditGapsRows"></tbody>
+            </table>
+          </div>
+        </details>
       </section>
       <section id="accessView" role="tabpanel" aria-labelledby="accessTab" hidden>
         <div class="policy-intro">

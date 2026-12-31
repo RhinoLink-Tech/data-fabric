@@ -241,7 +241,7 @@ func (m *MCPServer) auditToolDiscovery(ctx context.Context) {
 	defer cancel()
 	if err := m.auditRecorder.Record(recordCtx, event); err != nil {
 		middleware.RecordAuditPersistenceFailure(transport)
-		slog.ErrorContext(recordCtx, "failed to persist MCP discovery audit event", "correlation_id", correlation, "error", err)
+		slog.ErrorContext(recordCtx, "failed to persist MCP discovery audit event", "correlation_id", correlation)
 	}
 }
 
@@ -328,7 +328,7 @@ func (m *MCPServer) addTool(name string, tool mcp.Tool, handler server.ToolHandl
 		defer cancel()
 		if recordErr := recorder.Record(recordCtx, event); recordErr != nil {
 			middleware.RecordAuditPersistenceFailure(transport)
-			slog.ErrorContext(recordCtx, "failed to persist MCP audit event", "correlation_id", correlation, "tool", name, "error", recordErr)
+			slog.ErrorContext(recordCtx, "failed to persist MCP audit event", "correlation_id", correlation, "tool", name)
 		}
 		return result, err
 	})

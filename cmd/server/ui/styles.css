@@ -802,6 +802,38 @@ input:focus,select:focus,textarea:focus {
 .policy-history-message {
   padding:0 23px 19px
 }
+.audit-gaps summary {
+  padding:20px 23px;
+  font-size:17px;
+  font-weight:700;
+  cursor:pointer
+}
+.audit-gaps summary span {
+  margin-left:6px;
+  font-size:12px;
+  font-weight:400;
+  color:var(--muted)
+}
+.audit-gaps .card-head {
+  padding-top:0
+}
+.audit-gaps .button {
+  flex-shrink:0
+}
+.audit-gaps td {
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums
+}
+.audit-gaps td:first-child {
+  min-width:0;
+  font-weight:600
+}
+.audit-gaps .gap-warning {
+  color:var(--amber)
+}
+@media(max-width:760px) {
+  .audit-gaps summary { padding:18px 16px }
+}
 .policy-rule-subject,.policy-rule-scope {
   display:block;
   line-height:1.65;

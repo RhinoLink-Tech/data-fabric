@@ -122,6 +122,11 @@ func newRouter(deps routerDeps) *gin.Engine {
 	jsonRequestLimit := middleware.RequestBodyLimit(deps.cfg.Server.MaxRequestBodyBytes)
 	if deps.cfg.Audit.Enabled && deps.auditController != nil {
 		api.GET("/audit/events", deps.authMiddleware.RequireAnyRole(security.AdminRole), deps.auditController.ListEvents)
+		// Gap summaries cover all tenants. Do not cache even a denied response.
+		api.GET("/audit/gaps", func(c *gin.Context) {
+			c.Header("Cache-Control", "no-store")
+			c.Next()
+		}, deps.authMiddleware.RequireAnyRole(security.AdminRole), deps.auditController.ListGaps)
 	}
 
 	// Public endpoints (no authentication required)

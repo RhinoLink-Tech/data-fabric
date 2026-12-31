@@ -224,6 +224,7 @@
     formError(""); previewError("");
   }
   function clearState() {
+    resetAuditGaps();
     state.generation++; state.operation++; state.historyRequest = null;
     state.current = null; state.draft = null; state.revision = ""; state.fresh = false;
     state.token = ""; state.loading = false; state.busy = false; state.uncertain = false;
@@ -392,6 +393,84 @@
   $("effectiveClose").addEventListener("click", clearEffective);
   $("effectiveDialog").addEventListener("cancel", clearEffective);
   for (const id of ["effectiveSubject", "effectiveSchema", "effectiveTable"]) $(id).addEventListener("input", invalidateEffective);
+  // Access-event gaps are independent of the policy version and are read only on demand.
+  const initialGapScope = $("auditGapsScope").textContent;
+  const gapTransports = { rest: "REST", "mcp-http": "MCP HTTP", "mcp-stdio": "MCP stdio", other: "其他" };
+  let gapRequest = null;
+  function gapMessage(text, warning = false) {
+    const message = $("auditGapsMessage");
+    message.textContent = text;
+    message.className = "policy-history-message" + (warning ? " gap-warning" : "");
+    message.hidden = !text;
+  }
+  function clearGapResults() {
+    $("auditGapsRows").replaceChildren();
+    $("auditGapsWrap").hidden = true;
+    $text("auditGapsScope", initialGapScope);
+  }
+  function resetAuditGaps() {
+    gapRequest = null;
+    $("auditGaps").open = false;
+    $("auditGapsReload").disabled = false;
+    $text("auditGapsReload", "查看缺口");
+    clearGapResults();
+    gapMessage("");
+  }
+  function gapTime(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value)) {
+      throw new Error("invalid timestamp");
+    }
+    return new Date(value).toISOString().slice(0, 19).replace("T", " ");
+  }
+  function gapRow(gap) {
+    if (!isObject(gap) || typeof gap.transport !== "string" || !own(gapTransports, gap.transport) ||
+        !Number.isSafeInteger(gap.failedWrites) || gap.failedWrites < 1) throw new Error("invalid gap");
+    const row = create("tr");
+    for (const value of [gapTransports[gap.transport], String(gap.failedWrites), gapTime(gap.firstFailureAt), gapTime(gap.lastFailureAt)]) {
+      row.appendChild(create("td", "", value));
+    }
+    const recovered = create("td");
+    if (gap.recoveredAt === null) recovered.appendChild(create("span", "status-pill status-error", "尚未观测到恢复"));
+    else recovered.textContent = gapTime(gap.recoveredAt);
+    row.appendChild(recovered);
+    return row;
+  }
+  async function loadAuditGaps() {
+    const token = currentToken();
+    if (gapRequest || !$("auditGaps").open) return;
+    clearGapResults();
+    if (!token) return gapMessage("请先填写全局管理员令牌。", true);
+    const request = Symbol("auditGaps");
+    gapRequest = request;
+    $("auditGapsReload").disabled = true;
+    gapMessage("正在读取审计写入缺口…");
+    const current = () => request === gapRequest && currentToken() === token && $("auditGaps").open;
+    try {
+      const page = await api("/api/v1/audit/gaps", {}, token);
+      if (!current()) return;
+      if (!page || !Array.isArray(page.gaps) || page.gaps.length > 50 || typeof page.truncated !== "boolean" ||
+          !Number.isSafeInteger(page.retentionDays) || page.retentionDays < 1) throw new Error("invalid gap page");
+      const rows = page.gaps.map(gapRow);
+      $("auditGapsRows").replaceChildren(...rows);
+      $("auditGapsWrap").hidden = !rows.length;
+      $text("auditGapsScope", "最近 " + page.retentionDays + " 天内本节点观测到的缺口和已保存的缺口，最多 50 条。时间均为 UTC。");
+      $text("auditGapsReload", "刷新缺口");
+      if (page.truncated) gapMessage("仅显示最近 " + rows.length + " 条，仍有更早的缺口未显示。", true);
+      else gapMessage(rows.length ? "共发现 " + rows.length + " 条写入缺口。" : "当前范围内未发现审计写入缺口。");
+    } catch (error) {
+      if (!current()) return;
+      const message = { 401: "令牌无效或已过期，请重新填写。", 403: "仅全局管理员可查看审计写入缺口。",
+        404: "当前服务未开放审计缺口查询。", 503: "审计服务暂不可用，请稍后重试。" };
+      gapMessage(message[error.status] || "暂时无法读取审计写入缺口，请稍后重试。", true);
+    } finally {
+      if (gapRequest === request) {
+        gapRequest = null;
+        $("auditGapsReload").disabled = false;
+      }
+    }
+  }
+  $("auditGapsReload").addEventListener("click", loadAuditGaps);
+  $("auditGaps").addEventListener("toggle", () => { if (!$("auditGaps").open) resetAuditGaps(); });
   async function loadHistory(generation, token) {
     if (!state.current || token !== currentToken()) return;
     // Refreshes can overlap within one generation. Only the newest owns this view.
