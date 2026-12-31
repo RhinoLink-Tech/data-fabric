@@ -146,12 +146,15 @@ func newRouter(deps routerDeps) *gin.Engine {
 	}
 
 	if deps.tablePolicyController.AccessEnabled() {
-		access := api.Group("/access-requests", deps.authMiddleware.RequireAuth())
+		access := api.Group("/access-requests", func(c *gin.Context) {
+			c.Header("Cache-Control", "no-store")
+		}, deps.authMiddleware.RequireAuth())
 		access.POST("", jsonRequestLimit, deps.tablePolicyController.AccessRequest)
 		access.GET("", deps.tablePolicyController.AccessCatalog)
 		access.GET("/:id", deps.tablePolicyController.AccessRequest)
 		if deps.cfg.Audit.Enabled && deps.auditController != nil {
 			access.GET("/:id/audit", deps.auditController.AccessHistory(deps.tablePolicyController))
+			access.POST("/:id/audit/export", jsonRequestLimit, deps.auditController.ExportAccessHistory(deps.tablePolicyController))
 		}
 		access.POST("/:id/:action", jsonRequestLimit, deps.tablePolicyController.AccessRequest)
 	}

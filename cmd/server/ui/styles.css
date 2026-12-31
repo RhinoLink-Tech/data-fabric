@@ -802,13 +802,13 @@ input:focus,select:focus,textarea:focus {
 .policy-history-message {
   padding:0 23px 19px
 }
-.audit-gaps summary {
+.audit-gaps summary,.access-audit summary {
   padding:20px 23px;
   font-size:17px;
   font-weight:700;
   cursor:pointer
 }
-.audit-gaps summary span {
+.audit-gaps summary span,.access-audit summary span {
   margin-left:6px;
   font-size:12px;
   font-weight:400;
@@ -832,7 +832,7 @@ input:focus,select:focus,textarea:focus {
   color:var(--amber)
 }
 @media(max-width:760px) {
-  .audit-gaps summary { padding:18px 16px }
+  .audit-gaps summary,.access-audit summary { padding:18px 16px }
 }
 .policy-rule-subject,.policy-rule-scope {
   display:block;
@@ -1070,4 +1070,33 @@ input:focus,select:focus,textarea:focus {
   .access-item { flex-direction:column; gap:10px; padding:16px }
   .access-tools { justify-content:flex-start }
   .access-tools .button { min-height:40px }
+}
+
+.audit-controls {
+  display:flex;
+  align-items:flex-end;
+  gap:12px;
+  padding:0 23px 16px
+}
+.audit-controls .field { flex:1 }
+.audit-controls .button { flex-shrink:0 }
+.audit-block {
+  border-top:1px solid var(--line);
+  padding:17px 23px;
+  font-size:12px;
+  color:var(--muted);
+  line-height:1.65;
+  overflow-wrap:anywhere
+}
+.audit-block h3 { margin:0 0 5px; font-size:14px; color:var(--ink) }
+.audit-block p { margin:0; white-space:pre-line }
+.audit-block p+h3 { margin-top:14px }
+.audit-block ol { padding-left:20px; margin:0 }
+.audit-block .audit-controls { padding:12px 0 0 }
+.access-audit td { white-space:nowrap }
+.access-audit td:first-child { min-width:0; font-variant-numeric:tabular-nums }
+.access-audit .audit-warning { color:var(--amber) }
+@media(max-width:760px) {
+  .audit-block,.audit-controls { padding-left:16px; padding-right:16px }
+  .audit-controls { flex-direction:column; align-items:stretch }
 }

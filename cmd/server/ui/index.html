@@ -126,6 +126,42 @@ claude mcp add --transport http data-fabric "https://$MCP_HOST:8443/mcp" --heade
           </div>
           <div id="accessItems" class="access-items"></div>
         </section>
+        <details id="accessAudit" class="card policy-history access-audit">
+          <summary id="accessAuditToggle">申请审计 <span>仅限本租户审计员</span></summary>
+          <div class="audit-controls">
+            <label class="field"><span>申请编号</span><input id="accessAuditId" type="text" placeholder="粘贴申请 UUID" autocomplete="off" spellcheck="false"></label>
+            <button id="accessAuditLookup" class="button secondary" type="button" aria-controls="accessAuditResult">查看审计</button>
+          </div>
+          <p class="policy-history-message">仅显示已记录的事件。写入延迟、失败或保留期限制都可能造成缺失，不能据此认定记录完整。时间均为 UTC。</p>
+          <p id="accessAuditMessage" class="policy-history-message" role="status" aria-live="polite" hidden></p>
+          <div id="accessAuditResult" hidden>
+            <div class="audit-block">
+              <h3>申请范围</h3>
+              <p id="accessAuditTarget"></p>
+              <h3>审批时间线</h3>
+              <ol id="accessAuditSteps"></ol>
+            </div>
+            <div class="audit-block">
+              <h3>导出这份申请的审计记录</h3>
+              <p>另需审计导出权限。仅导出本租户该申请在所选时间内的审批记录和最多 100 条访问事件。含开始时间，不含结束时间，最长 31 天。</p>
+              <div class="audit-controls">
+                <label class="field"><span>开始时间（UTC）</span><input id="accessAuditFrom" type="datetime-local" step="1"></label>
+                <label class="field"><span>结束时间（UTC）</span><input id="accessAuditTo" type="datetime-local" step="1"></label>
+                <button id="accessAuditExport" type="button" class="button secondary" disabled>导出 CSV</button>
+              </div>
+            </div>
+            <div class="audit-block">
+              <h3>访问概览</h3>
+              <p id="accessAuditOverview"></p>
+            </div>
+            <div id="accessAuditWrap" class="table-wrap" role="region" tabindex="0" aria-label="最近的访问记录，时间均为 UTC" hidden>
+              <table>
+                <thead><tr><th>时间</th><th>通道</th><th>操作人</th><th>操作</th><th>权限判定</th><th>结果</th><th>策略版本</th></tr></thead>
+                <tbody id="accessAuditRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
       </section>
     </main>
     <footer><span>Data Fabric 管理 API</span><a href="/api/v1/database/types" target="_blank" rel="noreferrer">查看连接器支持目录</a></footer>

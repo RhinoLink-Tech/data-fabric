@@ -146,6 +146,60 @@ For a recovered instance, follow the [fresh restore procedure](../operations/mcp
 Pending, approved and active temporary requests need new applications on
 the restored copy. Reconcile standing policies and identities separately.
 
+## Export evidence for one request
+
+First enable access approvals and auditing. The identity issuer must explicitly
+assign both `access_auditor` and `access_audit_exporter` to an identity in the
+request tenant. A viewer can still inspect the existing history without the
+second role. Neither role grants data reads, approvals or global audit access.
+The global `admin` role alone cannot authorize this export. The server checks
+each request separately, including direct API calls without the console.
+
+In **访问申请 → 申请审计**, paste the request ID, inspect the scope and review
+timeline, then select a UTC interval and explicitly download the CSV. The
+server evaluates the interval again at export time. The screen shows recent
+observations across the retained history, so the file can differ from it.
+
+```http
+POST /api/v1/access-requests/{id}/audit/export
+Authorization: Bearer <auditor-token>
+Content-Type: application/json
+
+{"from":"2026-12-01T00:00:00Z","to":"2026-12-08T00:00:00Z"}
+```
+
+Use a UTC start (inclusive) and end (exclusive), at most 31 days apart.
+Send a single JSON object of at most 1 KiB, with each field exactly once.
+Timestamps require a Z suffix with at most millisecond precision. The server
+derives the tenant, request and data source. Extra filters are rejected.
+A caller can request different windows within the retained history of that
+request. This cap does not implement per-operator date entitlements.
+
+The UTF-8 file contains a header, a scope row, the in-window approval journal
+and at most 100 related observations, newest first. The scope row describes
+the request even if no events fall in the window. Read and metadata columns
+use separate pipe-delimited lists. These are requested columns, not proof of
+the fields actually returned by a query. The export omits free text, raw SQL,
+client correlation IDs, credentials and result rows. Unrecognized event
+identifiers and unsafe spreadsheet expressions are left blank. Protect
+downloaded files as sensitive metadata.
+
+`X-Audit-Coverage: observed_only` applies even when `X-Audit-Truncated` is
+false. The same flags appear in the CSV. Shorten the time window when
+truncated. No state transition or denied request is inferred from missing
+evidence. For service-wide failures see [write gaps](audit-events.md#review-write-gaps).
+
+A synchronous `access.audit.export` event records the actor, tenant, source,
+request, UTC bounds, number of journal and observation rows, and
+`export_prepared` or `export_truncated`. A subsequent report can include
+this receipt. It establishes that the file was prepared, not that a client
+saved it. A separate REST access event records the HTTP outcome. If the
+journal, event query or receipt is unavailable, the server returns 503
+without an attachment. This applies even when ordinary REST writes are
+asynchronous. Auditing startup adds nullable `export_from` and `export_to`
+columns to `audit_events`. Include them in backups and keep them on rollback.
+Retention follows other access events.
+
 ## Evidence and limits
 
 Run the [isolated acceptance scenario](../../examples/enterprise-row-security/README.md#temporary-approval-scenario)

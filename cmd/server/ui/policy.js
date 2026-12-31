@@ -206,6 +206,7 @@
     $text("pageEyebrow", policy ? "ACCESS CONTROL" : "CONNECTIONS");
     $text("pageTitle", policy ? "权限管理" : "数据源管理");
     $text("pageDescription", policy ? "配置用户和租户的数据访问范围，校验并发布权限策略。" : "在一个页面维护连接配置，并通过 Data Fabric 现有管理 API 执行变更。");
+    if (!access) window.accessRequests?.closeAudit();
     if (access) {
       $text("pageEyebrow", "TEMPORARY ACCESS"); $text("pageTitle", "访问申请");
       $text("pageDescription", "为成员或应用申请有时限的数据访问，跟踪审批、生效和撤销状态。");
