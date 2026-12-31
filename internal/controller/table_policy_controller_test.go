@@ -12,6 +12,49 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func TestTablePolicyGetRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name, revision string
+		closeStore     bool
+		status         int
+		code           string
+	}{
+		{"existing", "1", false, http.StatusOK, ""},
+		{"missing", "2", false, http.StatusNotFound, "TABLE_POLICY_REVISION_NOT_FOUND"},
+		{"unavailable", "1", true, http.StatusServiceUnavailable, "TABLE_POLICY_UNAVAILABLE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, pool := newTestTablePolicyStore(t, security.TableAuthorizationConfig{Enabled: true})
+			router := gin.New()
+			router.GET("/revisions/:revision", NewTablePolicyController(manager).GetRevision)
+			if tc.closeStore {
+				if err := pool.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/revisions/"+tc.revision, nil))
+			if res.Code != tc.status {
+				t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
+			}
+			if tc.code != "" {
+				var body map[string]string
+				if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || len(body) != 1 || body["code"] != tc.code {
+					t.Fatalf("unexpected error body: %s", res.Body.String())
+				}
+				return
+			}
+			var snapshot security.TableAuthorizationSnapshot
+			if err := json.Unmarshal(res.Body.Bytes(), &snapshot); err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.Revision != tc.revision || res.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("revision=%s headers=%v", snapshot.Revision, res.Header())
+			}
+		})
+	}
+}
+
 func TestTablePolicyRESTValidatePublishAndAuditOutcomes(t *testing.T) {
 	initial := security.TableAuthorizationConfig{
 		Enabled: true,
