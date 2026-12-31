@@ -1,6 +1,6 @@
-# Data Fabric · 让 AI 按权限查询多源数据
+# Data Fabric · 面向 AI Agent 的开源数据访问层
 
-把数据库、数仓和文件接入同一个自托管只读网关。不同助手和应用通过 **MCP 或 REST** 查询自己获准的数据，数据库密码由网关保管。
+数据库、数仓或文件只需接入一次。每个助手或应用通过 **MCP 或 REST** 按自己的权限只读查询，数据库凭据由自托管网关保管。
 
 [快速开始](#快速开始) · [部署](#快速部署) · [连接器](docs/data-source-support.md) · [权限预览](#权限预览) · [官网](https://datafabric.semovix.com/) · [English](README.md)
 
@@ -62,7 +62,7 @@ curl -fsS -H "Authorization: Bearer $DF_TOKEN" http://127.0.0.1:8080/api/v1/data
   <img src="assets/data-fabric-policy-zh.gif" width="960" alt="合成订单示例。仅返回已发货订单的订单号。加查金额时整条请求被拒。撤权后旧游标不能继续翻页。">
 </picture>
 
-[配置表、行、列权限](docs/security/table-level-authorization.md) · [申请、审批与撤权](docs/security/temporary-access.md)
+[配置表、行、列权限](docs/security/table-level-authorization.md) · [申请、审批与撤权](docs/security/temporary-access.md) · [验证两个助手如何复用同一数据源](docs/validation/agent-access-check-zh.md)
 
 **在 WorkBuddy 中体验** · 试着问「只看已发货订单，只显示订单号」。确认数据源、表和范围后，专家会在已有权限内查询，最多显示 5 行。限制仅对本次查询生效，原授权保持不变。[观看操作演示](https://datafabric.semovix.com/media/permissions-2.2-preview-1-zh.mp4)
 

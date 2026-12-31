@@ -1,6 +1,6 @@
-# Data Fabric · Read-only data access for AI agents
+# Data Fabric · Open-source Data Access Layer for AI Agents
 
-Connect databases, warehouses and files to one self-hosted gateway. Give each agent or app its own read permissions over **MCP or REST**. Database credentials stay with the gateway.
+Register each database, warehouse or file source once. Give each agent or app its own read-only access over **MCP or REST**. Database credentials stay with the self-hosted gateway.
 
 [Quick start / 快速开始](#quick-start) · [Deploy](#quick-deploy) · [Connectors](docs/data-source-support.md) · [Permissions preview](#permissions-preview) · [Website](https://datafabric.semovix.com/en/)
 
@@ -73,7 +73,7 @@ curl -fsS -H "Authorization: Bearer $DF_TOKEN" http://127.0.0.1:8080/api/v1/data
   <img src="assets/data-fabric-policy-en.gif" width="960" alt="Sample orders. The agent can read shipped order IDs. A query including the amount is denied. After revocation the original cursor cannot fetch the next page.">
 </picture>
 
-[Configure table, row and column access](docs/security/table-level-authorization.md) · [Request and revoke temporary access](docs/security/temporary-access.md)
+[Configure table, row and column access](docs/security/table-level-authorization.md) · [Request and revoke temporary access](docs/security/temporary-access.md) · [Test two agents on one source](docs/validation/agent-access-check.md)
 
 **Try it in WorkBuddy** · Ask “Show only the order IDs for shipped orders.” Confirm the source, table and scope. This one-time query returns up to five rows within your existing permissions and leaves your access unchanged. [Watch the walkthrough](https://datafabric.semovix.com/media/permissions-2.2-preview-1-en.mp4)
 
