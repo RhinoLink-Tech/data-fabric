@@ -164,6 +164,60 @@ class FunctionBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(second["has_more"])
         self.assertNotIn(result_id, bridge.cursors)
 
+    async def test_incomplete_next_page_expires_only_its_local_cursor(self):
+        continuation = {
+            "queryId": "next-query-id",
+            "slug": "next-slug",
+            "token": "next-token",
+            "nextUri": "/synthetic/next-page",
+        }
+        for missing in ("queryId", "slug", "token"):
+            with self.subTest(missing=missing):
+                page = continuation.copy()
+                del page[missing]
+                session = FakeSession([result(page), result({"entries": [[2]]})])
+                bridge = DataFabricFunctions(session)
+                bridge.cursors["result_1"] = Cursor("old-query", "old-slug", "old-token", 1)
+                bridge.cursors["result_2"] = Cursor("other-query", "other-slug", "other-token", 1)
+
+                partial = await bridge.invoke("fetch_next_batch", {"result_id": "result_1"})
+
+                self.assertTrue(partial["partial"])
+                self.assertTrue(partial["error"])
+                self.assertEqual(len(session.calls), 1)
+                self.assertNotIn("result_1", bridge.cursors)
+                self.assertRegex(partial["error"].lower(), r"new query|fresh query|query again|re-?query|rerun")
+                calls_before_retry = session.calls.copy()
+                retry = await bridge.invoke("fetch_next_batch", {"result_id": "result_1"})
+                self.assertRegex(retry["error"].lower(), r"unknown|expired")
+                self.assertEqual(session.calls, calls_before_retry)
+                visible = json.dumps([partial, retry])
+                for value in (*page.values(), "old-query", "old-slug", "old-token"):
+                    self.assertNotIn(value, visible)
+
+                other = await bridge.invoke("fetch_next_batch", {"result_id": "result_2"})
+                self.assertEqual(session.calls[-1], ("fetch_next_batch", {
+                    "query_id": "other-query", "slug": "other-slug", "token": "other-token", "batch_size": 50,
+                }))
+                self.assertEqual(other["entries"], [[2]])
+                self.assertFalse(other["has_more"])
+                self.assertNotIn("result_2", bridge.cursors)
+
+    async def test_incomplete_first_page_creates_no_local_cursor(self):
+        page = {"queryId": "first-query", "slug": "first-slug", "nextUri": "/synthetic/first-page"}
+        session = FakeSession([result(page)])
+        bridge = DataFabricFunctions(session)
+
+        output = await bridge.invoke("list_tables", {"datasource_id": "ds-1"})
+
+        self.assertTrue(output["partial"])
+        self.assertTrue(output["error"])
+        self.assertNotIn("result_id", output)
+        self.assertEqual(bridge.cursors, {})
+        self.assertEqual(len(session.calls), 1)
+        for value in page.values():
+            self.assertNotIn(value, json.dumps(output))
+
     async def test_invalid_sql_is_never_executed(self):
         session = FakeSession([result({"valid": False, "error": "Only read-only SQL is allowed."})])
         bridge = DataFabricFunctions(session)
