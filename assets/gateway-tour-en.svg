@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="3000" height="900" role="img" aria-labelledby="title desc">
+  <title id="title">Data Fabric product overview</title>
+  <desc id="desc">Databases, warehouses and files connect to agents and applications through Data Fabric. Watch the product overview.</desc>
+  <defs>
+    <linearGradient id="navy" x2="1" y2=".35">
+      <stop stop-color="#0c2136"/><stop offset="1" stop-color="#12354c"/>
+    </linearGradient>
+    <pattern id="dots" width="21" height="21" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1.1" fill="#b1d8e7" opacity=".16"/>
+    </pattern>
+  </defs>
+  <rect width="1000" height="300" fill="url(#navy)" rx="19"/>
+  <rect x="453" y="4" width="537" height="292" fill="url(#dots)" rx="18"/>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width="3">
+    <path d="M561 60h20C632 60 624 150 685 150" stroke="#36c7f9" stroke-width="4"/>
+    <path d="M561 240h20C632 240 624 150 685 150" stroke="#ffb347" stroke-width="4"/>
+    <path d="M561 150h116M767 150c58 0 62-58 107-58h23M767 150c58 0 62 58 107 58h23" stroke="#35d8c1" stroke-width="4"/>
+    <path d="M886 84l10 8-10 8M886 200l10 8-10 8" stroke="#35d8c1" stroke-width="4"/>
+    <g transform="translate(528 60)" stroke="#36c7f9"><rect x="-33" y="-33" width="66" height="66" rx="16" fill="#143851" stroke-width="1.6" stroke-opacity=".66"/><ellipse cy="-13" rx="17" ry="6"/><path d="M-17-13v26a17 6 0 0 0 34 0v-26M-17 0a17 6 0 0 0 34 0"/></g><g transform="translate(528 150)" stroke="#35d8c1"><rect x="-33" y="-33" width="66" height="66" rx="16" fill="#143851" stroke-width="1.6" stroke-opacity=".66"/><rect x="-18" y="-15" width="36" height="30" rx="3"/><path d="M-18-5h36M-18 5h36M-6-5v20M6-5v20"/></g><g transform="translate(528 240)" stroke="#ffb347"><rect x="-33" y="-33" width="66" height="66" rx="16" fill="#143851" stroke-width="1.6" stroke-opacity=".66"/><path d="M-14-19h19l10 10v28h-29ZM5-19v11h10M-6 0H7M-6 8H4"/></g><g transform="translate(930 92)" stroke="#90e9da"><rect x="-33" y="-33" width="66" height="66" rx="16" fill="#143851" stroke-width="1.6" stroke-opacity=".66"/><path d="M-13-16h26a7 7 0 0 1 7 7V6a7 7 0 0 1-7 7H-3l-10 8v-8a7 7 0 0 1-7-7V-9a7 7 0 0 1 7-7Z"/><path d="M-10-2h.1M0-2h.1M10-2h.1" stroke-width="4.5"/></g><g transform="translate(930 208)" stroke="#90e9da"><rect x="-33" y="-33" width="66" height="66" rx="16" fill="#143851" stroke-width="1.6" stroke-opacity=".66"/><rect x="-21" y="-17" width="42" height="34" rx="5"/><path d="M-21-7h42M-12-12h1M-9 0l5 5-5 5M2 10h8"/></g>
+    <g transform="translate(724 150)" stroke-width="3.7">
+      <path d="M-45-75-13-90 47-60V74L15 90-45 60Z" fill="#173f56" stroke="#d9eff6"/>
+      <path d="m-45-75 60 30 32-15M15-45V90" stroke="#d9eff6"/>
+      <path d="M-60 0h124" stroke="#35d8c1" stroke-width="5"/>
+      <circle cx="-60" r="6" fill="#35d8c1" stroke="none"/>
+      <circle cx="64" r="6" fill="#35d8c1" stroke="none"/>
+      <path d="M25 5q15 12 34 12c0 29-2 46-34 63-31-17-33-34-33-63Q10 17 25 5Z" fill="#007a70" stroke="#b1fff2"/>
+      <path d="m10 40 11 11 20-23" stroke="white" stroke-width="5"/>
+    </g>
+  </g>
+  <g font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700">
+    <text x="45" y="54" fill="#84e5d6" font-size="22">Data Fabric</text>
+    <text x="43" y="117" fill="white" font-size="40">Connect data once.</text>
+    <text x="43" y="171" fill="white" font-size="40">Set access per agent.</text>
+    <rect x="45" y="204" width="255" height="58" rx="29" fill="#65ead3"/>
+    <path d="M71 221v24l20-12Z" fill="#0c2738"/>
+    <text x="107" y="241" font-size="21" fill="#0c2738">Watch the tour</text>
+    <text x="839" y="80" font-size="18" text-anchor="middle" fill="#bbefe7">MCP</text>
+    <text x="839" y="235" font-size="18" text-anchor="middle" fill="#bbefe7">REST</text>
+  </g>
+</svg>
