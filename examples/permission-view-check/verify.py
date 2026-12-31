@@ -107,29 +107,30 @@ def fixture(image, pg):
 def verify(binary, modules, image, pg):
     runner = docker("image", "inspect", "python:3.12-slim", "--format", "{{.Id}}").stdout.strip()
     with fixture(image, pg) as (cid, label, port, password):
-        # No published ports or external network. Share only the fixture's
-        # loopback. Pass the short-lived database secret to the test via stdin.
-        run = docker(
-            "run", "--pull=never", "--rm", "-i", "--network=container:" + cid,
-            "--log-driver=none", "--label", label, "--read-only", "--cap-drop=ALL",
-            "--security-opt=no-new-privileges", "--user", f"{os.getuid()}:{os.getgid()}",
-            "--tmpfs", "/tmp:rw,noexec,size=16m", "-w", "/repo/internal/mcp",
-            "-v", f"{binary}:/test:ro",
-            "-v", f"{ROOT}/scripts/sql_translate.py:/repo/scripts/sql_translate.py:ro",
-            "-v", f"{modules}/sqlglot:/libpy/sqlglot:ro",
-            "-e", "GOMAXPROCS=2", "-e", "DF_SQLGLOT_TEST_DIR=/libpy", "-e", "PYTHONPATH=/libpy",
-            "-e", "DF_PERMISSION_VIEW_DIALECT=" + ("postgresql" if pg else "mysql"),
-            "-e", "DF_PERMISSION_VIEW_PORT=" + port,
-            runner, "/test", "-test.run=^TestPermissionViewLive$", "-test.v", "-test.timeout=45s",
-            stdin=password, check=False,
-        )
-        if run.returncode or "--- PASS: TestPermissionViewLive " not in run.stdout:
-            # Only display diagnostics emitted by our assertions, never driver logs.
-            for line in run.stdout.splitlines():
-                if re.match(r"\s+permission_view_live_test.go:\d+:", line):
-                    print(line.replace(password, "[redacted]"), file=sys.stderr)
-            raise RuntimeError(f"{image} gateway check failed")
-    print(f"{image}: PASS (real-only permission_view, A/B scope, five-row cap, denial, cancel, replay, revocation)", flush=True)
+        for test in ("TestPermissionViewLive", "TestMemberGrantLive"):
+            # No published ports or external network. Share only the fixture's
+            # loopback. Pass the short-lived database secret to the test via stdin.
+            run = docker(
+                "run", "--pull=never", "--rm", "-i", "--network=container:" + cid,
+                "--log-driver=none", "--label", label, "--read-only", "--cap-drop=ALL",
+                "--security-opt=no-new-privileges", "--user", f"{os.getuid()}:{os.getgid()}",
+                "--tmpfs", "/tmp:rw,noexec,size=16m", "-w", "/repo/internal/mcp",
+                "-v", f"{binary}:/test:ro",
+                "-v", f"{ROOT}/scripts/sql_translate.py:/repo/scripts/sql_translate.py:ro",
+                "-v", f"{modules}/sqlglot:/libpy/sqlglot:ro",
+                "-e", "GOMAXPROCS=2", "-e", "DF_SQLGLOT_TEST_DIR=/libpy", "-e", "PYTHONPATH=/libpy",
+                "-e", "DF_PERMISSION_VIEW_DIALECT=" + ("postgresql" if pg else "mysql"),
+                "-e", "DF_PERMISSION_VIEW_PORT=" + port,
+                runner, "/test", f"-test.run=^{test}$", "-test.v", "-test.timeout=45s",
+                stdin=password, check=False,
+            )
+            if run.returncode or f"--- PASS: {test} " not in run.stdout:
+                # Only display diagnostics emitted by our assertions, never driver logs.
+                for line in run.stdout.splitlines():
+                    if re.match(r"\s+(?:permission_view|member_grant)_live_test.go:\d+:", line):
+                        print(line.replace(password, "[redacted]"), file=sys.stderr)
+                raise RuntimeError(f"{image} {test} failed")
+            print(f"{image}: PASS {test}", flush=True)
 
 
 if __name__ == "__main__":

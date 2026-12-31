@@ -39,11 +39,15 @@ type viewLiveIdentities struct{}
 
 func (viewLiveIdentities) ValidateMCPToken(_ context.Context, token string) (*security.Claims, error) {
 	switch token {
-	case "reader-a", "reader-b", "reader-none":
+	case "reader-a", "reader-b", "reader-none", "operator":
 		c := demoTestClaims()
 		c.TenantID = "viewcheck"
 		c.Subject = token
 		c.UserID = token
+		if token == "operator" {
+			c.Scope += " " + accessManagementScope
+			c.Roles = []string{"access_manager"}
+		}
 		return c, nil
 	default:
 		return nil, security.ErrDataSourceAccessDenied
@@ -101,10 +105,10 @@ func viewLivePolicy(id, schema string, groups ...string) security.TableAuthoriza
 	return security.TableAuthorizationConfig{Enabled: true, DataSources: map[string]security.DataSourceTablePolicy{id: {RowRules: rules}}}
 }
 
-func viewLiveGateway(t *testing.T, source *model.DataSource, schema string) (http.Handler, *security.TablePolicyManager, *atomic.Int32) {
+func viewLiveServer(t *testing.T, source *model.DataSource, policy security.TableAuthorizationConfig) (*MCPServer, *security.TablePolicyManager, *metadata.MetadataExtractor) {
 	t.Helper()
 	repo := viewLiveRepo{describeTableRepo{source: source}}
-	policy := viewLivePolicy(source.ID, schema, "a", "b")
+
 	auth := security.NewTableAuthorizerWithRowSources(policy, repo.GetForRevalidation)
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "policy.db")), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
@@ -135,8 +139,15 @@ func viewLiveGateway(t *testing.T, source *model.DataSource, schema string) (htt
 	streaming := service.NewStreamingServiceWithTableAuthorizer(repo, pool, auth, tr)
 	t.Cleanup(func() { streaming.Shutdown() })
 	qs := unified.NewUnifiedQueryService(paging, streaming, &config.Config{Query: config.QueryConfig{ExecutionMode: "streaming"}})
-	srv := NewMCPServerWithTableAuthorizer(qs, repo, metadata.NewMetadataExtractor(pool, repo), auth, tr)
+	extractor := metadata.NewMetadataExtractor(pool, repo)
+	srv := NewMCPServerWithTableAuthorizer(qs, repo, extractor, auth, tr)
 	srv.SetTablePolicyManager(manager)
+	return srv, manager, extractor
+}
+
+func viewLiveGateway(t *testing.T, source *model.DataSource, schema string) (http.Handler, *security.TablePolicyManager, *atomic.Int32) {
+	t.Helper()
+	srv, manager, _ := viewLiveServer(t, source, viewLivePolicy(source.ID, schema, "a", "b"))
 	verifier := viewLiveIdentities{}
 	upstream := StrictTenantHTTPHandler(srv.StreamableHTTPHandler(verifier))
 	var reads atomic.Int32
