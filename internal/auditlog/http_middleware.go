@@ -85,7 +85,7 @@ func HTTPMiddleware(recorder Recorder, maxBodyBytes int64) gin.HandlerFunc {
 		defer cancel()
 		if err := recorder.Record(ctx, event); err != nil {
 			middleware.RecordAuditPersistenceFailure("rest")
-			slog.ErrorContext(ctx, "failed to persist audit event", "correlation_id", correlation, "error", err)
+			slog.ErrorContext(ctx, "failed to persist audit event", "correlation_id", correlation)
 		}
 	}
 }

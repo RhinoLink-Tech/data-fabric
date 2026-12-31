@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Let global administrators inspect observed REST and MCP [audit write gaps](docs/security/audit-events.md#review-write-gaps) from the permissions console or `GET /api/v1/audit/gaps`. A later successful write marks recovery. Missing events are never reconstructed (#965, #975).
 - Package an optional WorkBuddy ingress for OIDC deployments. A one-time `permission_view` uses the caller's current read access, requires a separate confirmation and returns up to five rows. It can run without a sample database. The relay checks the authenticated upstream tool list before offering the workflow. See the [operator guide](docs/workbuddy-permission-release.md).
 - Support an operator-configured member directory for previewing and publishing scoped grants. Keep the three existing Expert entry points and provide an offline comparison against the 1.0.9 archive.
 - Add a disposable SQLite/Core and PostgreSQL quickstart that checks tenant isolation over REST and TLS MCP, with bilingual setup instructions and permission illustrations (#926, #1004).

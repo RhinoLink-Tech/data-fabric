@@ -192,4 +192,20 @@ Alert when an attempted audit event write fails:
 sum by (transport) (increase(data_fabric_audit_persist_failures_total[5m])) > 0
 ~~~
 
-The counter only records failed writes when a recorder is configured; it does not measure whether auditing was disabled or prove audit completeness. On an alert, use the service log's correlation ID to locate the failure, check metadata-database reachability, write permissions, capacity, locks, and timeout pressure, then verify that later audit events persist after recovery. Failed events are not automatically replayed, so record the affected time window as an audit gap. The metric is process-local; scrape every replica and aggregate across targets.
+The counter observes attempted writes while the recorder is configured.
+Scrape each replica and aggregate across targets. Disabled auditing and
+events lost before a write attempt can escape this counter.
+
+1. Record the replica, transport and alert interval. Check the service log
+   for correlation IDs where available. A global administrator can review
+   [observed write gaps](security/audit-events.md#review-write-gaps) in the
+   permissions console. If the history returns 503 or a writer logs pending
+   summaries, preserve the external alert and log evidence before restarting.
+2. Restore metadata connectivity, write privileges, capacity or timeout
+   headroom. Confirm a fresh authorized request on each affected transport
+   produces a matching access event. Verify that counts stop rising and
+   refresh the view after the five-second persistence interval.
+3. Keep the observed failure window in the incident record even after new
+   writes succeed. A recovery timestamp cannot establish whether earlier
+   attempts were committed. No missing access event is replayed. Check
+   independently retained logs when assessing the impact.

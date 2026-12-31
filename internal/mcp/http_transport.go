@@ -128,7 +128,7 @@ func recordMCPAuthFailure(recorder auditlog.Recorder, ctx context.Context, corre
 		StatusCode: http.StatusUnauthorized, OccurredAt: time.Now().UTC(),
 	}); err != nil {
 		middleware.RecordAuditPersistenceFailure("mcp-http")
-		slog.ErrorContext(writeCtx, "failed to persist MCP authentication audit event", "correlation_id", correlationID, "error", err)
+		slog.ErrorContext(writeCtx, "failed to persist MCP authentication audit event", "correlation_id", correlationID)
 	}
 }
 
@@ -145,7 +145,7 @@ func recordMCPAuthSuccess(recorder auditlog.Recorder, ctx context.Context, corre
 		OccurredAt: time.Now().UTC(),
 	}); err != nil {
 		middleware.RecordAuditPersistenceFailure("mcp-http")
-		slog.ErrorContext(writeCtx, "failed to persist MCP authentication audit event", "correlation_id", correlationID, "error", err)
+		slog.ErrorContext(writeCtx, "failed to persist MCP authentication audit event", "correlation_id", correlationID)
 	}
 }
 

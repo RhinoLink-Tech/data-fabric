@@ -14,6 +14,7 @@ import (
 	"github.com/RhinoLink-Tech/data-fabric/internal/sqlanalysis"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 const (
@@ -77,6 +78,7 @@ type Store struct {
 	db             *gorm.DB
 	fingerprintKey []byte
 	retentionDays  int
+	gaps           gapTracker
 }
 
 type captureContextKey struct{}
@@ -164,7 +166,7 @@ func Migrate(db *gorm.DB) error {
 	if db == nil {
 		return fmt.Errorf("audit database is required")
 	}
-	return db.AutoMigrate(&Event{})
+	return db.AutoMigrate(&Event{}, &WriteGap{})
 }
 
 func NewStore(db *gorm.DB, fingerprintSecret string, retentionDays int) (*Store, error) {
@@ -181,6 +183,9 @@ func NewStore(db *gorm.DB, fingerprintSecret string, retentionDays int) (*Store,
 			return nil, fmt.Errorf("generate audit fingerprint key: %w", err)
 		}
 	}
+	// The default SQL logger can expand failed inserts, including identifiers.
+	// Access writers report errors through bounded metrics and service logs.
+	db = db.Session(&gorm.Session{Logger: logger.Discard})
 	return &Store{db: db, fingerprintKey: key, retentionDays: retentionDays}, nil
 }
 
@@ -222,7 +227,9 @@ func (s *Store) Record(ctx context.Context, event Event) error {
 	if event.Tables == nil {
 		event.Tables = []string{}
 	}
-	return s.db.WithContext(ctx).Create(&event).Error
+	err := s.db.WithContext(ctx).Create(&event).Error
+	s.gaps.observe(event.Transport, err != nil)
+	return err
 }
 
 func truncateRunes(value string, max int) string {
@@ -292,6 +299,9 @@ func (s *Store) List(ctx context.Context, filter Filter) (*Page, error) {
 
 func (s *Store) PruneExpired(ctx context.Context) (int64, error) {
 	cutoff := time.Now().UTC().AddDate(0, 0, -s.retentionDays)
+	if err := s.pruneGaps(ctx, cutoff); err != nil {
+		return 0, err
+	}
 	var total int64
 	for {
 		ids := make([]string, 0, 1000)

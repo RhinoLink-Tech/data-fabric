@@ -71,6 +71,7 @@ func (ar *AsyncRecorder) Record(ctx context.Context, event Event) error {
 	select {
 	case <-ar.closed:
 		ar.mu.Unlock()
+		ar.noteDiscard(event)
 		return fmt.Errorf("audit recorder is closed")
 	default:
 	}
@@ -81,8 +82,10 @@ func (ar *AsyncRecorder) Record(ctx context.Context, event Event) error {
 	case ar.queue <- event:
 		return nil
 	case <-ar.closed:
+		ar.noteDiscard(event)
 		return fmt.Errorf("audit recorder is closed")
 	case <-ctx.Done():
+		ar.noteDiscard(event)
 		return ctx.Err()
 	}
 }
@@ -155,11 +158,20 @@ func (ar *AsyncRecorder) run() {
 	}
 }
 
+// Only account for events which never reached Store.Record. The store
+// observes its own insert failures, including a cancelled in-flight write.
+func (ar *AsyncRecorder) noteDiscard(event Event) {
+	if store, ok := ar.inner.(*Store); ok && store != nil {
+		store.gaps.observe(event.Transport, true)
+	}
+}
+
 func (ar *AsyncRecorder) discardQueued() {
 	count := 0
 	for {
 		select {
 		case event := <-ar.queue:
+			ar.noteDiscard(event)
 			middleware.RecordAuditPersistenceFailure(event.Transport)
 			count++
 		default:
@@ -178,6 +190,6 @@ func (ar *AsyncRecorder) persist(event Event) {
 	defer cancel()
 	if err := ar.inner.Record(ctx, event); err != nil {
 		middleware.RecordAuditPersistenceFailure(event.Transport)
-		slog.ErrorContext(context.Background(), "failed to persist audit event", "transport", event.Transport, "error", err)
+		slog.ErrorContext(context.Background(), "failed to persist audit event", "transport", middleware.AuditTransportLabel(event.Transport))
 	}
 }

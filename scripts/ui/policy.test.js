@@ -66,6 +66,7 @@ async function setup(options = {}) {
   const reply = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   const fetch = async (url, req = {}) => {
     calls.push({ url, method: req.method || "GET", body: req.body ? JSON.parse(req.body) : null, token: req.headers.Authorization });
+    if (options.gaps && url === "/api/v1/audit/gaps") return options.gaps(req, reply);
     if (options.access && url.startsWith("/api/v1/access-requests")) {
       return options.access(url, req, reply);
     }
@@ -152,6 +153,119 @@ test("loads only after an admin token and preserves independent read and metadat
   assert.match(first.children[3].children[0].textContent, /order_id/);
   assert.equal(a.$("policyHistoryRows").children.length, 1);
   assert.ok(a.calls.every((r) => r.token === "Bearer admin-token"));
+});
+
+const auditGap = { transport: "rest", failedWrites: 3, firstFailureAt: "2026-12-28T12:01:02.678Z",
+  lastFailureAt: "2026-12-28T12:01:03Z", recoveredAt: null };
+const gapPage = (gaps = [auditGap], truncated = false) => ({ data: { gaps, truncated, retentionDays: 30 } });
+function toggleGaps(a, open = true) {
+  a.$("auditGaps").open = open;
+  a.$("auditGaps").dispatch("toggle");
+}
+
+test("audit gap reads require an explicit click, do not depend on policy loading, and do not cache", async () => {
+  const requests = [];
+  const a = await setup({ denied: true, gaps: (req, reply) => { requests.push(req); return reply(gapPage([])); } });
+  await a.click("policyTab");
+  toggleGaps(a);
+  await a.click("auditGapsReload");
+  assert.match(a.$("auditGapsMessage").textContent, /全局管理员令牌/);
+  await a.load();
+  assert.equal(a.$("auditGaps").open, false);
+  toggleGaps(a);
+  await a.flush();
+  assert.equal(requests.length, 0);
+  await a.click("auditGapsReload");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, "GET");
+  assert.equal(requests[0].cache, "no-store");
+  assert.equal(requests[0].headers.Authorization, "Bearer admin-token");
+  assert.equal(requests[0].body, undefined);
+  assert.match(a.$("auditGapsMessage").textContent, /当前范围内未发现/);
+  assert.match(a.$("auditGapsScope").textContent, /30 天/);
+  assert.equal(a.$("auditGapsWrap").hidden, true);
+  assert.equal(a.$("auditGapsReload").textContent, "刷新缺口");
+  await a.click("policyReload");
+  assert.equal(requests.length, 1);
+});
+
+test("audit gaps distinguish write counts, UTC timestamps, missing recovery and truncated results", async () => {
+  const gaps = Array.from({ length: 50 }, (_, i) => i === 0 ? auditGap : { ...auditGap,
+    transport: ["other", "mcp-http", "mcp-stdio"][i % 3], recoveredAt: "2026-12-28T20:03:09+08:00", detail: "UNSAFE" });
+  const a = await setup({ gaps: (_, reply) => reply(gapPage(gaps, true)) });
+  await a.load();
+  toggleGaps(a);
+  await a.click("auditGapsReload");
+  assert.equal(a.$("auditGapsWrap").hidden, false);
+  const rows = a.$("auditGapsRows").children;
+  assert.equal(rows.length, 50);
+  assert.deepEqual(rows[0].children.slice(0, 4).map((cell) => cell.textContent),
+    ["REST", "3", "2026-12-28 12:01:02", "2026-12-28 12:01:03"]);
+  assert.equal(rows[0].children[4].children[0].textContent, "尚未观测到恢复");
+  assert.deepEqual(rows.slice(1, 4).map((row) => row.children[0].textContent), ["MCP HTTP", "MCP stdio", "其他"]);
+  assert.equal(rows[1].children[4].textContent, "2026-12-28 12:03:09");
+  assert.match(a.$("auditGapsMessage").textContent, /仅显示最近 50 条/);
+  assert.match(a.$("auditGapsScope").textContent, /UTC/);
+});
+
+test("audit gaps clear prior results on an error and never echo arbitrary server text", async () => {
+  const cases = [
+    [401, /令牌无效/], [403, /仅全局管理员/], [404, /未开放/], [503, /暂不可用/], [500, /暂时无法/],
+    [200, /暂时无法/, gapPage([auditGap, { ...auditGap, transport: "UNSAFE" }])],
+    [200, /暂时无法/, gapPage([{ ...auditGap, lastFailureAt: "UNSAFE" }])],
+    [200, /暂时无法/, gapPage([{ ...auditGap, failedWrites: "UNSAFE" }])],
+    [200, /暂时无法/, gapPage(Array(51).fill(auditGap))],
+  ];
+  let next;
+  const a = await setup({ gaps: (_, reply) => next ? reply(next[2] || { error: { message: "UNSAFE" } }, next[0]) : reply(gapPage()) });
+  await a.load();
+  toggleGaps(a);
+  for (const check of cases) {
+    next = null;
+    await a.click("auditGapsReload");
+    assert.equal(a.$("auditGapsRows").children.length, 1);
+    next = check;
+    await a.click("auditGapsReload");
+    assert.equal(a.$("auditGapsRows").children.length, 0);
+    assert.equal(a.$("auditGapsWrap").hidden, true);
+    assert.equal(a.$("auditGapsReload").disabled, false);
+    assert.match(a.$("auditGapsMessage").textContent, check[1]);
+    assert.doesNotMatch(a.$("auditGapsMessage").textContent + a.$("auditGapsScope").textContent, /UNSAFE|admin-token/);
+  }
+});
+
+test("an older gap request cannot overwrite a new session, close, or sign-out", async () => {
+  const gates = [deferred(), deferred(), deferred()];
+  let count = 0;
+  const a = await setup({ gaps: async (_, reply) => reply(await gates[count++].promise) });
+  await a.load();
+  toggleGaps(a);
+  await a.click("auditGapsReload");
+  await a.click("auditGapsReload");
+  assert.equal(count, 1);
+  await a.input("bearerToken", "next-user");
+  assert.equal(a.$("auditGaps").open, false);
+  assert.equal(a.$("auditGapsRows").children.length, 0);
+  toggleGaps(a);
+  await a.click("auditGapsReload");
+  gates[0].resolve(gapPage());
+  await a.flush();
+  assert.equal(a.$("auditGapsReload").disabled, true);
+  assert.equal(a.$("auditGapsRows").children.length, 0);
+  gates[1].resolve(gapPage([{ ...auditGap, failedWrites: 6 }]));
+  await a.flush();
+  assert.equal(a.$("auditGapsRows").children[0].children[1].textContent, "6");
+  toggleGaps(a, false);
+  assert.equal(a.$("auditGapsRows").children.length, 0);
+  toggleGaps(a);
+  await a.click("auditGapsReload");
+  await a.click("clearToken");
+  gates[2].resolve(gapPage());
+  await a.flush();
+  assert.equal(a.$("auditGaps").open, false);
+  assert.equal(a.$("auditGapsRows").children.length, 0);
+  assert.equal(a.$("auditGapsMessage").hidden, true);
+  assert.equal(a.$("auditGapsReload").textContent, "查看缺口");
 });
 
 test("keeps edits in draft, validates complete policy, and publishes the expected version once", async () => {

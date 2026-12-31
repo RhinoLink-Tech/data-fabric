@@ -64,6 +64,22 @@ func (ac *AuditController) ListEvents(c *gin.Context) {
 	c.JSON(http.StatusOK, response.SuccessResponse(page, auditCorrelationID(c)))
 }
 
+// ListGaps reports observed audit write failures across all tenants. It cannot
+// reconstruct missed events or establish that the audit trail is complete.
+func (ac *AuditController) ListGaps(c *gin.Context) {
+	id := auditCorrelationID(c)
+	if c.Request.URL.RawQuery != "" {
+		c.JSON(http.StatusBadRequest, response.ErrorResponse("INVALID_AUDIT_FILTER", "Audit gaps do not accept query parameters", "", id))
+		return
+	}
+	page, err := ac.store.ListGaps(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, response.ErrorResponse("AUDIT_GAPS_UNAVAILABLE", "Unable to read audit gaps", "", id))
+		return
+	}
+	c.JSON(http.StatusOK, response.SuccessResponse(page, id))
+}
+
 func optionalInt(raw string, fallback int) (int, error) {
 	if strings.TrimSpace(raw) == "" {
 		return fallback, nil

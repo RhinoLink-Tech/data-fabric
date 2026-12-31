@@ -41,6 +41,68 @@ acceptance case A27 injects this failure only in the disposable synthetic
 reference stack, checks the bounded failure counter, restores the metadata
 database, and verifies a later correlated audit event.
 
+## Review write gaps
+
+When access auditing is enabled, open **权限管理 → 审计写入缺口 → 查看缺口**
+in the embedded console, or call the endpoint below. Both require a verified
+global `admin` role even when general management authentication is off.
+An application, approver or tenant auditor role alone grants no access.
+The endpoint accepts no filters and returns up to 50 summaries ordered by
+most recent failure. Responses carry `Cache-Control: no-store`.
+
+```http
+GET /api/v1/audit/gaps
+Authorization: Bearer <admin-token>
+```
+
+Example of the `data` field after one writer resumed inserting events:
+
+```json
+{
+  "gaps": [
+    {
+      "transport": "mcp-http",
+      "failedWrites": 2,
+      "firstFailureAt": "2026-12-01T08:15:00Z",
+      "lastFailureAt": "2026-12-01T08:15:04Z",
+      "recoveredAt": "2026-12-01T08:16:10Z"
+    }
+  ],
+  "truncated": false,
+  "retentionDays": 90
+}
+```
+
+- Times are UTC observations of failed access-event writes. One MCP request
+  can produce several events. Counts cannot identify affected people, rows,
+  requests or tenants. A timed-out insert may have committed.
+- A later successful event from the same process and transport sets
+  `recoveredAt`. This can include the audit event for a management read.
+  A null value means recovery was not observed, including when a writer
+  exited. A restart or another replica's success cannot close the old gap.
+- The window can include intermittent successes. Writers keep at most one
+  pending summary per transport (`rest`, `mcp-http`, `mcp-stdio`, `other`).
+  A failure before the previous recovery is saved extends the same window.
+  Once recovery is saved, the next failure starts a new window.
+- `truncated` only describes the response limit. An empty list cannot prove
+  completeness. A 503 means the history could not be read. Check each
+  replica's failure counter and service logs in either case.
+
+With auditing enabled, startup creates the additive `audit_write_gaps` table
+in the metadata database. Include it in backups and retain it across rollback.
+Summaries contain an internal ID, the transport, count and times only.
+The server applies the event retention period to the last failure and
+prunes expired summaries at startup and daily. The table shares the metadata
+database's trust boundary. An administrator of that database can edit it.
+
+Each REST or MCP server tries to persist changed summaries every five seconds
+and on graceful shutdown. Only summaries are retried. A reader sees durable
+summaries from all writers sharing the database and local pending changes.
+A process crash or prolonged metadata outage can lose unsaved observations.
+Older releases do not emit summaries. This view covers the gateway's access
+recorder, including rejected and discarded async events. Policy publication
+and approval transactions keep their own rollback rules.
+
 ## Review events
 
 Only callers with the `admin` role may list events, even when
