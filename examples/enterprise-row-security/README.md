@@ -154,6 +154,10 @@ Check fresh reads and discovery stop for the affected subject and a second
 subject's grant still works. The runner uses disposable registrations,
 synthetic identities and a shared metadata primary.
 
+To [compare two gateway builds](../agent-access-check/README.md), use the
+separate four-order fixture. It opens a second page for both identities and
+checks each version against the same reviewed expectations.
+
 ### Verify revocation on multiple replicas
 
 Append `-replicas` to the approval command. The test uses two API owners

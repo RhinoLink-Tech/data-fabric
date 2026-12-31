@@ -1,0 +1,23 @@
+{
+  "fixture": "orders-dual-v1",
+  "cases": [
+    {"subject": "app-a", "phase": "active", "operation": "describe", "expect": {"outcome": "allowed", "columns": ["id"], "row_filter": true}},
+    {"subject": "app-a", "phase": "active", "operation": "ids", "expect": {"outcome": "allowed", "columns": ["id"], "ids": [1,3]}},
+    {"subject": "app-a", "phase": "active", "operation": "amount", "expect": {"outcome": "denied"}},
+    {"subject": "app-a", "phase": "revoked", "operation": "describe", "expect": {"outcome": "denied"}},
+    {"subject": "app-a", "phase": "revoked", "operation": "ids", "expect": {"outcome": "denied"}},
+    {"subject": "app-a", "phase": "revoked", "operation": "continue", "expect": {"outcome": "denied"}},
+    {"subject": "app-a", "phase": "expired", "operation": "describe", "expect": {"outcome": "denied"}},
+    {"subject": "app-a", "phase": "expired", "operation": "ids", "expect": {"outcome": "denied"}},
+    {"subject": "app-a", "phase": "expired", "operation": "continue", "expect": {"outcome": "denied"}},
+    {"subject": "app-b", "phase": "active", "operation": "describe", "expect": {"outcome": "allowed", "columns": ["id"], "row_filter": true}},
+    {"subject": "app-b", "phase": "active", "operation": "ids", "expect": {"outcome": "allowed", "columns": ["id"], "ids": [0,2]}},
+    {"subject": "app-b", "phase": "active", "operation": "amount", "expect": {"outcome": "denied"}},
+    {"subject": "app-b", "phase": "revoked", "operation": "describe", "expect": {"outcome": "allowed", "columns": ["id"], "row_filter": true}},
+    {"subject": "app-b", "phase": "revoked", "operation": "ids", "expect": {"outcome": "allowed", "columns": ["id"], "ids": [0,2]}},
+    {"subject": "app-b", "phase": "revoked", "operation": "continue", "expect": {"outcome": "allowed", "columns": ["id"], "ids": [2]}},
+    {"subject": "app-b", "phase": "expired", "operation": "describe", "expect": {"outcome": "allowed", "columns": ["id"], "row_filter": true}},
+    {"subject": "app-b", "phase": "expired", "operation": "ids", "expect": {"outcome": "allowed", "columns": ["id"], "ids": [0,2]}},
+    {"subject": "app-b", "phase": "expired", "operation": "continue", "expect": {"outcome": "allowed", "columns": ["id"], "ids": [2]}}
+  ]
+}

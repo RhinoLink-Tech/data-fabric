@@ -131,6 +131,32 @@ func issueTemporary(ctx context.Context, w wire, source reference.Source, subjec
 	return active, nil
 }
 
+func awaitApprovalPolicy(ctx context.Context, mcp wire) error {
+	wait, cancel := context.WithTimeout(ctx, security.TablePolicyPropagationWindow+2*time.Second)
+	defer cancel()
+	for {
+		r, err := mcp.tool(wait, "operator", "", "get_table_policy", nil)
+		if err != nil {
+			return err
+		}
+		var state struct {
+			Status security.TablePolicyStatus
+			Policy security.TableAuthorizationConfig
+		}
+		if err := r.decode(&state); err != nil {
+			return err
+		}
+		if state.Status.Fresh && state.Policy.DataSources[mcp.env.Sources["mysql"].ID].Approval != nil {
+			return nil
+		}
+		select {
+		case <-wait.Done():
+			return wait.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
 // CheckTemporaryAccess runs real HTTP policy control, database reads and MCP
 // continuation checks. Its only clients and data are the reference fixtures.
 func CheckTemporaryAccess(ctx context.Context, env *reference.Environment, out io.Writer) error {
@@ -147,28 +173,8 @@ func CheckTemporaryAccess(ctx context.Context, env *reference.Environment, out i
 	api := wire{kind: rest, env: env, http: client}
 	mcp := wire{kind: mcpHTTP, env: env, http: client}.withMCPState()
 	defer mcp.closeMCPSessions()
-	wait, cancel := context.WithTimeout(ctx, security.TablePolicyPropagationWindow+2*time.Second)
-	defer cancel()
-	for {
-		r, err := mcp.tool(wait, "operator", "", "get_table_policy", nil)
-		if err != nil {
-			return err
-		}
-		var state struct {
-			Status security.TablePolicyStatus
-			Policy security.TableAuthorizationConfig
-		}
-		if err := r.decode(&state); err != nil {
-			return err
-		}
-		if state.Status.Fresh && state.Policy.DataSources[env.Sources["mysql"].ID].Approval != nil {
-			break
-		}
-		select {
-		case <-wait.Done():
-			return wait.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
+	if err := awaitApprovalPolicy(ctx, mcp); err != nil {
+		return err
 	}
 	sources := []reference.Source{env.Sources["mysql"], env.Sources["postgresql"]}
 	for _, source := range sources {
