@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,12 @@ import (
 )
 
 func newTestTablePolicyManager(t *testing.T, initial security.TableAuthorizationConfig) *security.TablePolicyManager {
+	t.Helper()
+	manager, _ := newTestTablePolicyStore(t, initial)
+	return manager
+}
+
+func newTestTablePolicyStore(t *testing.T, initial security.TableAuthorizationConfig) (*security.TablePolicyManager, *sql.DB) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:table-policy-controller-"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{})
 	if err != nil {
@@ -30,7 +37,7 @@ func newTestTablePolicyManager(t *testing.T, initial security.TableAuthorization
 	if err != nil {
 		t.Fatal(err)
 	}
-	return manager
+	return manager, sqlDB
 }
 
 func TestTablePolicyPublicationLimit(t *testing.T) {
